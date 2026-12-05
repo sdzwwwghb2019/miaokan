@@ -783,6 +783,10 @@ function startPlay(lineIdx, epIdx) {
   v.playbackRate = settings.playRate || 1;
   $('#rateSel').value = String(settings.playRate || 1);
   $('#autoNextChk').checked = !!settings.autoNext;
+  // 每集开始都把键盘焦点钉回视频元素：换集会重建侧栏按钮、焦点容易
+  // 乱跑（停在某个按钮上时空格就去"按按钮"，停在全屏按钮上甚至会
+  // 退出全屏）。焦点在 video 上，空格才稳稳是暂停 / 继续。
+  v.focus({ preventScroll: true });
 }
 function stopPlaybackKeepCtx() {
   const v = $('#video');
@@ -987,6 +991,14 @@ async function setFullscreen(on) {
   syncFSUI();
 }
 function toggleFullscreen() { setFullscreen(!fsOn); }
+function togglePlay() {
+  if (video.paused || video.ended) {
+    const p = video.play();
+    if (p && p.catch) p.catch(() => { /* 自动播放被拦下时静默，画面停在暂停态即可 */ });
+  } else {
+    video.pause();
+  }
+}
 try {
   const origReq = Element.prototype.requestFullscreen;
   Element.prototype.requestFullscreen = function () {
@@ -1005,19 +1017,67 @@ try {
     return origExit ? origExit.apply(this, arguments) : Promise.resolve();
   };
 } catch { /* 补丁打不上也没关系，还有全屏按钮和快捷键 */ }
-/* 防失同步：原生全屏（如视频自带控件的放大）若被用户在那边退出，
-   fullscreenchange 会带着 null 到达——只要我们还认为自己在全屏，
-   就把窗口层和布局层一起收回来，绝不留半吊子状态。 */
+/* 原生全屏的双向同步：
+   1) 视频自带控件的放大按钮走浏览器内部通道，绕过了上面对
+      requestFullscreen 的拦截——元素只撑满窗口，看着像"框内放大"。
+      fullscreenchange 一报元素进了全屏，就把窗口层也补上，效果与
+      按 F / 全屏按钮完全一致（整屏）。
+   2) 反过来，原生全屏被用户在那边退出（Esc 等）时 fullscreenchange
+      会带着 null 到达——只要我们还认为自己在全屏，就把窗口层和
+      布局层一起收回来，绝不留半吊子状态。 */
 document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement && fsOn) setFullscreen(false);
+  if (document.fullscreenElement) {
+    if (!fsOn) {
+      fsOn = true;
+      if (typeof window.litevToggleFullscreen === 'function') {
+        try {
+          const p = window.litevToggleFullscreen(true);
+          if (p && p.catch) p.catch(() => { /* 绑定失灵就维持元素全屏，不更糟 */ });
+        } catch { /* 同上 */ }
+      }
+      syncFSUI();
+    }
+  } else if (fsOn) {
+    setFullscreen(false);
+  }
 });
 $('#fsBtn').addEventListener('click', toggleFullscreen);
+/* 播放页里任何按钮被点过之后立刻还焦点：焦点粘在按钮上，后续空格
+   就成了"再按一次这个按钮"（粘在退出全屏上最坑）。点完就 blur，
+   焦点回正文，配合 startPlay 里的 video.focus() 双保险。 */
+$('#view-play').addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (b) b.blur();
+});
 $('#fsExitBtn').addEventListener('click', () => setFullscreen(false));
 video.addEventListener('dblclick', toggleFullscreen);
+/* 空格键在捕获阶段就由播放页接管（先于一切目标元素处理）：以前放在
+   冒泡阶段，焦点停在按钮上时浏览器会抢先把空格当"按下这个按钮"——
+   停在「退出全屏」上就成了空格退全屏。捕获阶段拦下并阻断传播，
+   按钮再也收不到空格；按钮本身改用回车触发，鼠标点击不受影响。 */
+function spaceOwnedByPlayer(e) {
+  if ($('#view-play').classList.contains('hidden')) return false;
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+  if (e.target && e.target.isContentEditable) return false;
+  return e.code === 'Space' || e.key === ' ';
+}
+document.addEventListener('keydown', e => {
+  if (!spaceOwnedByPlayer(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) togglePlay();
+}, true);
+document.addEventListener('keyup', e => {
+  if (!spaceOwnedByPlayer(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 document.addEventListener('keydown', e => {
   if ($('#view-play').classList.contains('hidden')) return;
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.target && e.target.isContentEditable) return;
   if (e.key === 'f' || e.key === 'F') {
     e.preventDefault();
     toggleFullscreen();
@@ -1025,7 +1085,6 @@ document.addEventListener('keydown', e => {
     setFullscreen(false);
   }
 });
-
 /* ---------- favorites ---------- */
 async function renderFavorites() {
   const grid = $('#favGrid');
