@@ -1,4 +1,4 @@
-# 喵看
+<img width="1280" height="831" alt="image" src="https://github.com/user-attachments/assets/23ab0a63-d9d5-47f8-94f2-c1a5da912e4d" /># 喵看
 
 > 一个小小的 Windows 追剧小工具：单文件、免安装、双击就看。
 > 源和界面都归你自己管，作者平时只负责更新源列表～
@@ -14,7 +14,8 @@
 
 ## 界面预览
 
-（截图稍后补上）
+<img width="1280" height="831" alt="界面" src="https://github.com/user-attachments/assets/fc4c6b70-a1c9-4830-b7a2-6d0e6c3b1666" />
+
 
 ## 它能干什么
 
@@ -112,7 +113,7 @@
 软件本身免费开源，这个小工具是免费用爱发电做的。如果它帮你省了找片的时间，
 欢迎请作者喝杯奶茶——攒下来的每一分，都会变成给 AI 助手续费的 token（认真的）。
 
-- 爱发电主页正在开通，稍后补上～
+<img width="1080" height="1620" alt="收款" src="https://github.com/user-attachments/assets/c81390d0-2710-4e74-8c7e-063888746999" />
 
 不赞赏也完全没关系，点个 Star 就是很大的鼓励啦。
 反馈请走 GitHub Issues；源失效了也可以直接报，作者改一下 `vod.json` 就能修，不用等发新版。
