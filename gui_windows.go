@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -206,9 +207,16 @@ type monitorInfo struct {
 
 type fullscreenState struct {
 	mu        sync.Mutex
-	active    bool
 	placement windowPlacement
 	style     int32
+	// active is atomic, NOT guarded by mu: toggle holds mu across
+	// SetWindowPos/ShowWindow calls, and those synchronously dispatch
+	// window messages to the frameless WndProc on the same thread,
+	// which reads this flag via isActive. A mutex-guarded flag would
+	// self-deadlock the UI thread on the first fullscreen entry
+	// (found the hard way — the window froze solid). Never "simplify"
+	// this back to a plain bool under mu.
+	active atomic.Bool
 }
 
 // toggle switches fullscreen on/off and reports the resulting state.
@@ -216,8 +224,8 @@ type fullscreenState struct {
 func (s *fullscreenState) toggle(hwnd uintptr, enter bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if enter == s.active {
-		return s.active
+	if enter == s.active.Load() {
+		return s.active.Load()
 	}
 	if enter {
 		return s.enterLocked(hwnd)
@@ -227,10 +235,9 @@ func (s *fullscreenState) toggle(hwnd uintptr, enter bool) bool {
 
 // isActive reports whether host fullscreen currently owns the window
 // geometry (the frameless hit-testing steps aside while it does).
+// Lock-free on purpose — see the comment on the active field.
 func (s *fullscreenState) isActive() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.active
+	return s.active.Load()
 }
 
 func (s *fullscreenState) enterLocked(hwnd uintptr) bool {
@@ -255,12 +262,15 @@ func (s *fullscreenState) enterLocked(hwnd uintptr) bool {
 	}
 	newStyle := s.style &^ wsOverlappedWindow
 	procSetWindowLong.Call(hwnd, uintptr(gwlStyle), uintptr(int32(newStyle)))
+	// Mark active BEFORE SetWindowPos: the messages it dispatches
+	// re-enter the frameless WndProc, which must already see
+	// fullscreen as owning the geometry and step aside.
+	s.active.Store(true)
 	procSetWindowPos.Call(hwnd, hwndTop,
 		uintptr(int32(mi.rcMonitor.left)), uintptr(int32(mi.rcMonitor.top)),
 		uintptr(int32(mi.rcMonitor.right-mi.rcMonitor.left)),
 		uintptr(int32(mi.rcMonitor.bottom-mi.rcMonitor.top)),
 		swpNoOwnerZOrder|swpFrameChanged)
-	s.active = true
 	return true
 }
 
@@ -268,11 +278,14 @@ func (s *fullscreenState) exitLocked(hwnd uintptr) bool {
 	procSetWindowLong.Call(hwnd, uintptr(gwlStyle), uintptr(int32(s.style)))
 	s.placement.length = uint32(unsafe.Sizeof(windowPlacement{}))
 	procSetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&s.placement)))
+	// Placement is restored; hand the frame back to the frameless
+	// handlers BEFORE the frame-changed nudge below, so its
+	// WM_NCCALCSIZE strips the caption again.
+	s.active.Store(false)
 	// Placement restore moves/resizes the window; this extra call just
 	// makes sure the frame is redrawn with the restored style.
 	procSetWindowPos.Call(hwnd, hwndTop, 0, 0, 0, 0,
 		swpNoMove|swpNoSize|swpNoZOrder|swpNoOwnerZOrder|swpFrameChanged)
-	s.active = false
 	return false
 }
 
