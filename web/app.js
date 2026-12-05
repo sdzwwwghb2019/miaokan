@@ -783,10 +783,15 @@ function startPlay(lineIdx, epIdx) {
   v.playbackRate = settings.playRate || 1;
   $('#rateSel').value = String(settings.playRate || 1);
   $('#autoNextChk').checked = !!settings.autoNext;
-  // 每集开始都把键盘焦点钉回视频元素：换集会重建侧栏按钮、焦点容易
-  // 乱跑（停在某个按钮上时空格就去"按按钮"，停在全屏按钮上甚至会
-  // 退出全屏）。焦点在 video 上，空格才稳稳是暂停 / 继续。
-  v.focus({ preventScroll: true });
+  // 每集开始把键盘焦点放回正文（blur 掉当前焦点元素）：换集会重建
+  // 侧栏按钮，焦点容易乱跑——粘在按钮上时空格会去"按按钮"，粘在
+  // 「退出全屏」上甚至会退出全屏。注意不要钉到 video 上：浏览器会
+  // 把焦点画进自带控件里，全屏按钮上常驻一个焦点框，看着像粘住
+  // （Si 发现的）。焦点回正文时谁都不会被空格激活，空格 / 方向键
+  // 全归捕获阶段的接管处理，不靠焦点。
+  if (document.activeElement && document.activeElement !== document.body) {
+    document.activeElement.blur();
+  }
 }
 function stopPlaybackKeepCtx() {
   const v = $('#video');
@@ -999,6 +1004,44 @@ function togglePlay() {
     video.pause();
   }
 }
+/* 方向键快进 / 快退：一次 5 秒（主流播放器的惯例），两头夹紧，
+   不越过片头片尾。 */
+function seekBy(delta) {
+  if (!isFinite(video.duration) || video.duration <= 0) return;
+  video.currentTime = Math.min(Math.max(0, video.currentTime + delta), video.duration);
+}
+/* 按住 / 连点方向键时把多次跳跃合并成一次：每跳一次到没缓冲的
+   位置都要重新拉数据，连续跳会互相打断、画面反复冻住（看着像
+   暂停）。第一下立即跳，之后 300ms 内的按键只累加，停手时一次
+   跳完——总距离不变，拉数据的次数从 N 次变 1 次。 */
+let seekAccum = 0, seekTimer = null;
+function flushSeek() {
+  seekTimer = null;
+  if (!seekAccum) return;
+  const d = seekAccum;
+  seekAccum = 0;
+  seekBy(d);
+}
+function seekKey(delta) {
+  const burst = seekTimer !== null || seekAccum !== 0;
+  seekAccum += delta;
+  if (!burst) {
+    flushSeek(); // 第一跳立即生效，手感不拖
+    seekTimer = setTimeout(flushSeek, 300);
+    return;
+  }
+  clearTimeout(seekTimer);
+  seekTimer = setTimeout(flushSeek, 300);
+}
+/* 上下方向键调音量：一步 5%，按住连发连续增减；调高时顺带取消
+   静音。音量没有进度条那样的常驻可视反馈，借 toast 当 OSD 报
+   一下当前百分比（连按只刷新同一条，不刷屏）。 */
+function volumeBy(delta) {
+  const v = Math.min(1, Math.max(0, Math.round((video.volume + delta) * 100) / 100));
+  video.volume = v;
+  if (v > 0) video.muted = false;
+  toast('音量 ' + Math.round(v * 100) + '%');
+}
 try {
   const origReq = Element.prototype.requestFullscreen;
   Element.prototype.requestFullscreen = function () {
@@ -1017,59 +1060,133 @@ try {
     return origExit ? origExit.apply(this, arguments) : Promise.resolve();
   };
 } catch { /* 补丁打不上也没关系，还有全屏按钮和快捷键 */ }
-/* 原生全屏的双向同步：
-   1) 视频自带控件的放大按钮走浏览器内部通道，绕过了上面对
-      requestFullscreen 的拦截——元素只撑满窗口，看着像"框内放大"。
-      fullscreenchange 一报元素进了全屏，就把窗口层也补上，效果与
-      按 F / 全屏按钮完全一致（整屏）。
-   2) 反过来，原生全屏被用户在那边退出（Esc 等）时 fullscreenchange
-      会带着 null 到达——只要我们还认为自己在全屏，就把窗口层和
-      布局层一起收回来，绝不留半吊子状态。 */
+/* 原生全屏退出兜底：自家控制条上线后，页面里已经没有任何入口能
+   把元素送进浏览器原生全屏（自带控件已移除，requestFullscreen
+   也被上面的补丁改道到宿主全屏）。这里只留一道保险：万一哪条
+   路径让元素进了原生全屏又被退出，窗口层和布局层跟着一起收，
+   绝不留半吊子状态（v1.0.2 时代出现过退出全屏后界面还停在
+   全屏布局的串状态）。 */
 document.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement) {
-    if (!fsOn) {
-      fsOn = true;
-      if (typeof window.litevToggleFullscreen === 'function') {
-        try {
-          const p = window.litevToggleFullscreen(true);
-          if (p && p.catch) p.catch(() => { /* 绑定失灵就维持元素全屏，不更糟 */ });
-        } catch { /* 同上 */ }
-      }
-      syncFSUI();
-    }
-  } else if (fsOn) {
-    setFullscreen(false);
-  }
+  if (!document.fullscreenElement && fsOn) setFullscreen(false);
 });
 $('#fsBtn').addEventListener('click', toggleFullscreen);
 /* 播放页里任何按钮被点过之后立刻还焦点：焦点粘在按钮上，后续空格
    就成了"再按一次这个按钮"（粘在退出全屏上最坑）。点完就 blur，
-   焦点回正文，配合 startPlay 里的 video.focus() 双保险。 */
+   焦点回正文，配合 startPlay 里每集一次的焦点释放双保险。 */
 $('#view-play').addEventListener('click', e => {
   const b = e.target && e.target.closest ? e.target.closest('button') : null;
   if (b) b.blur();
 });
+
+/* ---------- 自家播放控制条 ------------------------------------------
+   替代浏览器自带控件（video 已去掉 controls 属性）。自带控件的
+   全屏按钮只撑满窗口、焦点会陷进它的影子 DOM（空格去按全屏
+   按钮、方向键和页面抢、焦点框常驻），页面全管不住；自家条的
+   每个元素都是普通页面元素：按钮点完 blur、滑杆拖完 blur，
+   键盘全部走捕获阶段接管，全屏只有一个入口（setFullscreen）。 */
+const svgPlayIcon = '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+const svgPauseIcon = '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M17 5v14"/></svg>';
+const svgVolIcon = '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 010 6"/></svg>';
+const svgMuteIcon = '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z"/><path d="M16 9l6 6M22 9l-6 6"/></svg>';
+const pbSeek = $('#pbSeek'), pbVol = $('#pbVol'), pbTime = $('#pbTime');
+let pbScrubbing = false;
+function fmtTime(s) {
+  if (!isFinite(s) || s < 0) s = 0;
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(ss).padStart(2, '0');
+}
+function paintRange(el, pct) {
+  pct = Math.min(100, Math.max(0, pct));
+  el.style.background = 'linear-gradient(90deg, #fff ' + pct + '%, rgba(255,255,255,.35) ' + pct + '%)';
+}
+function syncVolIcon() {
+  $('#pbMute').innerHTML = (video.muted || video.volume === 0) ? svgMuteIcon : svgVolIcon;
+}
+function syncPlayerBar() {
+  const d = video.duration, t = video.currentTime;
+  if (!pbScrubbing && isFinite(d) && d > 0) {
+    pbSeek.max = d;
+    pbSeek.value = t;
+    paintRange(pbSeek, t / d * 100);
+  }
+  pbTime.textContent = fmtTime(t) + ' / ' + fmtTime(d);
+  $('#pbPlay').innerHTML = (video.paused || video.ended) ? svgPlayIcon : svgPauseIcon;
+  document.querySelector('.video-wrap')?.classList.toggle('paused', video.paused || video.ended);
+}
+video.addEventListener('timeupdate', syncPlayerBar);
+video.addEventListener('loadedmetadata', syncPlayerBar);
+video.addEventListener('durationchange', syncPlayerBar);
+video.addEventListener('play', syncPlayerBar);
+video.addEventListener('pause', syncPlayerBar);
+video.addEventListener('ended', syncPlayerBar);
+video.addEventListener('click', togglePlay);
+$('#pbPlay').addEventListener('click', togglePlay);
+$('#pbFs').addEventListener('click', toggleFullscreen);
+pbSeek.addEventListener('input', () => {
+  pbScrubbing = true;
+  const d = video.duration;
+  if (isFinite(d) && d > 0) {
+    paintRange(pbSeek, +pbSeek.value / d * 100);
+    pbTime.textContent = fmtTime(+pbSeek.value) + ' / ' + fmtTime(d);
+  }
+});
+pbSeek.addEventListener('change', () => {
+  const t = +pbSeek.value;
+  if (isFinite(t)) video.currentTime = t;
+  pbScrubbing = false;
+  pbSeek.blur();
+});
+pbVol.addEventListener('input', () => {
+  const v = +pbVol.value;
+  video.volume = v / 100;
+  if (v > 0) video.muted = false;
+  paintRange(pbVol, v);
+  syncVolIcon();
+});
+pbVol.addEventListener('change', () => pbVol.blur());
+$('#pbMute').addEventListener('click', () => { video.muted = !video.muted; syncVolIcon(); });
+video.addEventListener('volumechange', () => {
+  if (document.activeElement !== pbVol) {
+    const v = video.muted ? 0 : Math.round(video.volume * 100);
+    pbVol.value = v;
+    paintRange(pbVol, v);
+  }
+  syncVolIcon();
+});
+paintRange(pbVol, 100);
+syncVolIcon();
+syncPlayerBar();
 $('#fsExitBtn').addEventListener('click', () => setFullscreen(false));
 video.addEventListener('dblclick', toggleFullscreen);
-/* 空格键在捕获阶段就由播放页接管（先于一切目标元素处理）：以前放在
-   冒泡阶段，焦点停在按钮上时浏览器会抢先把空格当"按下这个按钮"——
-   停在「退出全屏」上就成了空格退全屏。捕获阶段拦下并阻断传播，
-   按钮再也收不到空格；按钮本身改用回车触发，鼠标点击不受影响。 */
-function spaceOwnedByPlayer(e) {
+/* 播放键（空格 + 左右方向键）在捕获阶段就由播放页接管（先于一切
+   目标元素处理）：以前放在冒泡阶段，焦点停在按钮上时浏览器会抢先
+   把空格当"按下这个按钮"——停在「退出全屏」上就成了空格退全屏；
+   方向键同理，焦点在倍速下拉上时还会去改倍速。捕获阶段拦下并
+   阻断传播，这些键只做播放该做的事；按钮改用回车触发，鼠标
+   点击不受影响。 */
+function playerKeyOwned(e) {
   if ($('#view-play').classList.contains('hidden')) return false;
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
   if (e.target && e.target.isContentEditable) return false;
-  return e.code === 'Space' || e.key === ' ';
+  return e.code === 'Space' || e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+    || e.key === 'ArrowUp' || e.key === 'ArrowDown';
 }
 document.addEventListener('keydown', e => {
-  if (!spaceOwnedByPlayer(e)) return;
+  if (!playerKeyOwned(e)) return;
   e.preventDefault();
   e.stopPropagation();
-  if (!e.repeat) togglePlay();
+  if (e.key === 'ArrowLeft') seekKey(-5);
+  else if (e.key === 'ArrowRight') seekKey(5);
+  else if (e.key === 'ArrowUp') volumeBy(0.05);
+  else if (e.key === 'ArrowDown') volumeBy(-0.05);
+  else if (!e.repeat) togglePlay();
 }, true);
 document.addEventListener('keyup', e => {
-  if (!spaceOwnedByPlayer(e)) return;
+  // keyup 只需要兜空格（按钮的空格激活发生在松开时）；方向键无此问题。
+  if (!playerKeyOwned(e)) return;
+  if (!(e.code === 'Space' || e.key === ' ')) return;
   e.preventDefault();
   e.stopPropagation();
 }, true);

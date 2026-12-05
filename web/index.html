@@ -88,7 +88,7 @@
     <button class="back-btn" id="playBack">← 返回详情</button>
     <div class="play-layout">
       <div class="play-main">
-        <div class="video-wrap"><video id="video" controls playsinline></video><button id="fsExitBtn" class="fs-exit" type="button">退出全屏</button></div>
+        <div class="video-wrap"><video id="video" playsinline></video><div class="player-bar" id="playerBar"><button id="pbPlay" class="pb-btn" type="button" title="播放 / 暂停（空格）"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M17 5v14"/></svg></button><span id="pbTime" class="pb-time">0:00 / 0:00</span><input id="pbSeek" class="pb-seek" type="range" min="0" max="0" step="0.1" value="0"><button id="pbMute" class="pb-btn" type="button" title="静音"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 010 6"/></svg></button><input id="pbVol" class="pb-vol" type="range" min="0" max="100" step="1" value="100"><button id="pbFs" class="pb-btn" type="button" title="全屏（F）"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div><button id="fsExitBtn" class="fs-exit" type="button">退出全屏</button></div>
         <h2 id="playTitle"></h2>
         <div class="play-controls">
           <label>倍速

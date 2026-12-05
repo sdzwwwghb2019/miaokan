@@ -334,6 +334,47 @@ body.fs-mode .play-layout.idle .video-wrap { cursor: none; }
 .play-controls { display: flex; gap: var(--s3); align-items: center; margin: var(--s2) 0; flex-wrap: wrap; transition: opacity .3s var(--ease); }
 .play-layout.idle .play-controls, .play-layout.idle .play-main h2 { opacity: .22; }
 .play-layout.idle video { cursor: none; }
+
+/* 自家播放控制条（替代浏览器自带控件）：自带控件的全屏按钮、焦点
+   陷阱和按键冲突都是页面管不住的，自家条所有元素都是普通页面
+   元素，行为完全归页面管。显隐跟 .play-layout.idle 走：播放中
+   空闲淡出，悬停画面或暂停时常驻。 */
+.video-wrap video { cursor: pointer; }
+.player-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
+  display: flex; align-items: center; gap: 10px;
+  padding: 26px 12px 9px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .68));
+  color: #fff; opacity: 1; transition: opacity .3s var(--ease);
+}
+.play-layout.idle .player-bar { opacity: 0; pointer-events: none; }
+.video-wrap:hover .player-bar, .video-wrap.paused .player-bar { opacity: 1; pointer-events: auto; }
+.pb-btn {
+  background: none; border: none; color: #fff; flex: none;
+  width: 32px; height: 32px; border-radius: 8px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.pb-btn:hover { background: rgba(255, 255, 255, .16); }
+.pb-btn svg { width: 22px; height: 22px; display: block; }
+/* 控制条图标只准用边栏同款 .nav-ico 描边写法（svg 挂 nav-ico 类、
+   路径只写 d、上色全靠该类的 CSS）。诊断版实测（2026-12-05）：把
+   边栏房子图标原样放进控制条能正常显示，而填充式图标试过三条上色
+   通道（svg 继承 / 路径属性 / 路径类 CSS）都不出图，原因不明。
+   以后给控制条加图标，一律照 .nav-ico 来，别用填充图标。 */
+.pb-time { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .92; }
+.player-bar input[type="range"] {
+  -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px;
+  background: rgba(255, 255, 255, .35); outline: none; cursor: pointer; margin: 0;
+}
+.player-bar input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%;
+  background: #fff; border: none;
+}
+.player-bar input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; background: #fff; border: none;
+}
+.pb-seek { flex: 1; min-width: 60px; }
+.pb-vol { width: 64px; flex: none; }
 .play-side {
   width: 300px; flex: none; background: var(--panel); border: 1px solid var(--border);
   border-radius: var(--r-m); padding: var(--s3); max-height: 76vh; overflow: auto;
