@@ -172,15 +172,15 @@ If you do not agree with any of the above, please stop using this software and d
 - [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0) — all HLS playback runs on it.
 - [go-webview2](https://github.com/jchv/go-webview2) (MIT) — lets the tiny exe open a real window.
 
-## Build it yourself / Contributing
+## Development
 
-You don't need this section to use the app — the exe just works. It's for folks who like to tinker.
+**Building from source**: requires Go 1.23+. See [BUILD.md](BUILD.md) for the full steps,
+or simply run `build.bat` in the project root.
 
-To build from source: you'll need Go 1.23+. Run `build.bat` in the project root
-(or follow the commands in [BUILD.md](BUILD.md)), and you'll get the very same `喵看.exe`.
+**Local testing**: headless mode (non-Windows platforms only) — run `go run .` and open the printed address;
+live-source integration tests: `LITV_LIVE=1 go test ./internal/app/ -run TestLive -v`.
 
-Curious how it's made, or want to contribute? The development notes live in
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — issues and PRs are welcome ~
+Fuller development notes live in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## License
 
