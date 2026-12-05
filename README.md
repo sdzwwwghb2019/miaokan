@@ -49,7 +49,7 @@
 
 ## 快速开始
 
-1. 去 [Releases](https://github.com/sdzwwwghb2019/miaokan/releases) 下载最新的 `喵看.exe`
+1. 去 [Releases](https://github.com/sdzwwwghb2019/miaokan/releases) 下载最新的 `MeowWatch.exe`
 2. 双击打开，就这么简单（免安装版）
 3. 首页搜个片名，或者先看看热门推荐，开看～
 4. 注：如果打开时被「智能应用控制」拦下：右键 exe → 属性 → 在「常规」页底部勾选「解除锁定」→ 确定，再打开即可。
