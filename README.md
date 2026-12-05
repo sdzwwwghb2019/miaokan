@@ -115,7 +115,19 @@
 软件本身免费开源，这个小工具是免费用爱发电做的。如果它帮你省了找片的时间，
 欢迎请作者喝杯奶茶——攒下来的每一分，都会变成给 AI 助手续费的 token（认真的）。
 
-<img width="220"  alt="收款" src="https://github.com/user-attachments/assets/c81390d0-2710-4e74-8c7e-063888746999" /><img width="220"  alt="bb6ad4e3bdd2fa5e374d03e0cc2e53bf" src="https://github.com/user-attachments/assets/2dec6892-5961-44c5-992a-d66ec48df478" />
+<details>
+<summary>👉 点击展开收款码</summary>
+
+<table align="center">
+<tr>
+<td align="center"><img width="220" alt="微信赞赏码" src="https://github.com/user-attachments/assets/c81390d0-2710-4e74-8c7e-063888746999"><br>微信赞赏码</td>
+<td align="center"><img width="220" alt="支付宝收款码" src="https://github.com/user-attachments/assets/2dec6892-5961-44c5-992a-d66ec48df478"><br>支付宝收款码</td>
+</tr>
+</table>
+
+<p align="center">截图后可在微信「扫一扫」中从相册选取识别 · 感谢支持！</p>
+
+</details>
 
 
 不赞赏也完全没关系，点个 Star 就是很大的鼓励啦。

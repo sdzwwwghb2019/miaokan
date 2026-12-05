@@ -118,7 +118,19 @@ nothing is left in Task Manager. Feel free to close it once and check for yourse
 The app itself is free and open source, made with love (and spare time). If it saved you some hunting-for-something-to-watch time,
 you are welcome to buy the author a milk tea — every bit saved up turns into tokens for the AI assistant's fees (seriously).
 
-<img width="220"  alt="收款" src="https://github.com/user-attachments/assets/c81390d0-2710-4e74-8c7e-063888746999" /><img width="220"  alt="bb6ad4e3bdd2fa5e374d03e0cc2e53bf" src="https://github.com/user-attachments/assets/2dec6892-5961-44c5-992a-d66ec48df478" />
+<details>
+<summary>👉 Click to reveal the donation QR codes</summary>
+
+<table align="center">
+<tr>
+<td align="center"><img width="220" alt="WeChat Sponsor" src="https://github.com/user-attachments/assets/c81390d0-2710-4e74-8c7e-063888746999"><br>WeChat Sponsor</td>
+<td align="center"><img width="220" alt="Alipay" src="https://github.com/user-attachments/assets/2dec6892-5961-44c5-992a-d66ec48df478"><br>Alipay</td>
+</tr>
+</table>
+
+<p align="center">Screenshot a code, then pick it from your album in WeChat's "Scan" · Thank you for your support!</p>
+
+</details>
 
 
 No tip is perfectly fine too — a Star is already a huge encouragement.
