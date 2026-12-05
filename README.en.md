@@ -139,11 +139,30 @@ the author can usually fix it by editing `vod.json`, no new release needed.
 
 ## Disclaimer
 
-- This software is for learning and technical exchange only. It is merely an aggregation and playback tool and
-  **does not store, distribute or provide any video content**.
-- All content shown comes from third-party sources added by the user; copyrights belong to their respective owners.
-  For infringement concerns, please contact the source sites; users are responsible for complying with their local laws.
-- Any consequences of using third-party sources rest with the user.
+1. **Nature of the project**: MeowWatch is an open-source video aggregation and playback tool,
+   provided for learning and technical exchange only. The software itself does not store, produce,
+   distribute or provide any video content; it merely aggregates and plays third-party public
+   endpoints that the user adds.
+2. **Content and copyright**: All content shown in the software comes from third-party data sources
+   added by the user. Its legality and copyright rest with the corresponding data sources and
+   rights holders, and are unrelated to this project. If any content infringes your lawful rights,
+   please contact the corresponding data source; you may also notify us via GitHub Issues and we
+   will assist after verification.
+3. **User responsibility**: Users shall comply with the laws and regulations of their country/region
+   and shall not use this software to infringe any third party's intellectual property rights or for
+   any other unlawful purpose. Data and caches generated through use of this software should be
+   cleared within 24 hours; any use beyond 24 hours requires authorization from the relevant
+   rights holders. All consequences arising from the use of this software and third-party data
+   sources rest with the user.
+4. **No warranty**: This software is provided "as is". The author makes no warranties, express or
+   implied, regarding its fitness, reliability or accuracy, and is not responsible for the
+   availability, stability or content of third-party data sources. To the maximum extent permitted
+   by law, the author shall not be liable for any direct, indirect, incidental, special or
+   consequential damages arising from the use of this software.
+5. **Data and privacy**: This software collects no user data and uses no statistics or telemetry
+   components; configuration, favorites and watch history are stored only on the user's own device.
+
+If you do not agree with any of the above, please stop using this software and delete it immediately.
 
 ## Credits
 
