@@ -1,5 +1,3 @@
-<img width="1280" height="831" alt="image" src="https://github.com/user-attachments/assets/23ab0a63-d9d5-47f8-94f2-c1a5da912e4d" /># 喵看
-
 > 一个小小的 Windows 追剧小工具：单文件、免安装、双击就看。
 > 源和界面都归你自己管，作者平时只负责更新源列表～
 
