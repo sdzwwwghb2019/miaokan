@@ -1,0 +1,37 @@
+{
+  "name": "官方默认订阅（点播）",
+  "sources": [
+    {
+      "name": "无尽",
+      "url": "http://api.wujinapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "非凡",
+      "url": "http://api.ffzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "百度云",
+      "url": "https://api.apibdzy.com/api.php/provide/vod/"
+    },
+    {
+      "name": "红牛",
+      "url": "https://www.hongniuzy2.com/api.php/provide/vod"
+    },
+    {
+      "name": "cxkjg",
+      "url": "https://ys.cxkjg.cn/api/provide/vod"
+    },
+    {
+      "name": "360资源",
+      "url": "https://360zy.com/api.php/provide/vod/"
+    },
+    {
+      "name": "爱奇艺采集",
+      "url": "https://iqiyizyapi.com/api.php/provide/vod/"
+    },
+    {
+      "name": "魔都",
+      "url": "https://caiji.moduapi.cc/api.php/provide/vod/"
+    }
+  ]
+}

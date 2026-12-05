@@ -1,0 +1,595 @@
+/* LiteV UI — visual craft notes (Apple HIG-inspired):
+   - 8pt spacing rhythm (--s1..--s5), one radius scale (--r-s/m/l), few type sizes.
+   - The theme color drives the whole window, Kazumi-style: surfaces are
+     DERIVED from --accent with color-mix (a 3–10% tint of the hue in the
+     page/panel/input backgrounds), so switching themes — preset or
+     custom — re-skins everything, not just the buttons. Tints stay
+     whisper-quiet; filled buttons use a deepened accent (--accent-fill)
+     so white labels keep readable contrast in both modes.
+   - Round 14: the window is frameless; the app chrome is a slim left
+     sidebar (brand, icon+label nav, care heart at the foot) plus a
+     slim header strip over the content (search + window controls).
+     Materials: translucency/blur only on the sidebar, modal and toast.
+   - Motion: short ease-out transitions; disabled under prefers-reduced-motion. */
+
+:root {
+  --accent: #7c6cf0;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-fill: color-mix(in srgb, var(--accent), black 12%);
+  --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px;
+  --r-s: 8px; --r-m: 12px; --r-l: 16px;
+  --ease: cubic-bezier(.25, .8, .35, 1);
+  --shadow-card: 0 10px 28px rgba(0, 0, 0, .28);
+  --shadow-pop: 0 18px 50px rgba(0, 0, 0, .4);
+}
+html[data-theme="dark"] {
+  /* Surfaces derived from the accent (see the craft notes above);
+     --bar-bg is the sidebar/toast material. */
+  --bg: color-mix(in srgb, var(--accent) 6%, #101018);
+  --bg2: color-mix(in srgb, var(--accent) 7%, #17171f);
+  --panel: color-mix(in srgb, var(--accent) 8%, #1a1a24);
+  --border: color-mix(in srgb, var(--accent) 12%, #262633);
+  --text: #ececf4;
+  --muted: #a2a2b8;
+  --input-bg: color-mix(in srgb, var(--accent) 9%, #1f1f2a);
+  --bar-bg: color-mix(in srgb, var(--bg2) 76%, transparent);
+}
+html[data-theme="light"] {
+  --bg: color-mix(in srgb, var(--accent) 5%, #f5f5f8);
+  --bg2: color-mix(in srgb, var(--accent) 3%, #ffffff);
+  --panel: color-mix(in srgb, var(--accent) 3%, #ffffff);
+  --border: color-mix(in srgb, var(--accent) 10%, #d9d9e2);
+  --text: #22222e;
+  --muted: #66667a;
+  --input-bg: color-mix(in srgb, var(--accent) 6%, #eeeef3);
+  --bar-bg: color-mix(in srgb, var(--bg2) 78%, transparent);
+  --shadow-card: 0 10px 28px rgba(30, 30, 60, .14);
+  --shadow-pop: 0 18px 50px rgba(30, 30, 60, .22);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-size: 14px; line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+::selection { background: var(--accent-soft); }
+.hidden { display: none !important; }
+
+/* type hierarchy: 20/600 titles, 15/600 sections, 14 body, 12 captions */
+h2 { font-size: 20px; font-weight: 600; letter-spacing: .2px; margin: var(--s3) 0 var(--s3); }
+h2 small, .hint { color: var(--muted); font-weight: 400; font-size: 12px; }
+h3 { font-size: 15px; font-weight: 600; margin: var(--s1) 0 var(--s2); }
+
+/* one button language */
+button {
+  background: var(--accent-fill); color: #fff; border: 1px solid transparent;
+  border-radius: var(--r-s); padding: 8px 16px; cursor: pointer;
+  font-size: 13px; font-weight: 600; line-height: 1.4;
+  transition: background-color .18s var(--ease), filter .18s var(--ease),
+    border-color .18s var(--ease), color .18s var(--ease), opacity .18s var(--ease);
+}
+button:hover { filter: brightness(1.09); }
+button:active { filter: brightness(.96); }
+button.danger { background: #cf4450; }
+.mini-btn { background: var(--input-bg); color: var(--text); border-color: var(--border); font-weight: 500; }
+.mini-btn:hover { border-color: var(--accent); filter: none; }
+button:disabled, button:disabled:hover {
+  background: var(--input-bg); color: var(--muted); border-color: var(--border);
+  cursor: not-allowed; filter: none; opacity: .6; font-weight: 500;
+}
+button:focus-visible, input:focus-visible, select:focus-visible, .card:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+input[type="text"], input[type="number"], select {
+  background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--r-s); padding: 8px 12px; font-size: 13px;
+  transition: border-color .18s var(--ease);
+}
+input[type="text"]:hover, select:hover { border-color: var(--muted); }
+input[type="text"]:focus, input[type="number"]:focus, select:focus {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ---------- app chrome: left sidebar + header strip ----------
+   The window has no native title bar (gui_windows.go); these two
+   strips ARE the title zone — their empty areas drag the window
+   (app.js bindWinDrag), and the header strip carries our own
+   min/max/close at its right end. Structure borrows the calm
+   sidebar pattern; every surface still derives from our own
+   --accent, and the brand block is ours (cat tile + 喵看）. */
+#shell { display: flex; flex: 1; min-height: 0; }
+#sidebar {
+  width: 216px; flex: none; display: flex; flex-direction: column;
+  padding: var(--s3) var(--s2) var(--s2);
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--accent) 15%, transparent),
+      color-mix(in srgb, var(--accent) 5%, transparent) 46%,
+      transparent 78%),
+    var(--bar-bg);
+  border-right: 1px solid var(--border);
+  user-select: none; -webkit-user-select: none;
+  transition: width .18s var(--ease), padding .18s var(--ease);
+}
+.logo { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 800; cursor: pointer; letter-spacing: .5px; padding: 2px var(--s2) var(--s3); }
+.logo span { color: var(--accent); }
+/* 品牌猫：黑白线稿贴在白色小瓷砖上，像枚贴纸，不反色不改色，深浅
+   模式都立得住 */
+.logo-cat {
+  width: 34px; height: 34px; flex: none; object-fit: contain;
+  background: #fff; border: 1px solid var(--border); border-radius: 9px;
+  padding: 2px; box-shadow: 0 1px 4px rgb(0 0 0 / .18);
+}
+#mainNav { display: flex; flex-direction: column; gap: 2px; }
+#mainNav button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: transparent; color: var(--muted); font-weight: 500; text-align: left;
+  padding: 9px var(--s2); border-radius: var(--r-s); font-size: 14px;
+}
+#mainNav button:hover { color: var(--text); filter: none; background: color-mix(in srgb, var(--text) 6%, transparent); }
+#mainNav button.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+#mainNav button.active .nav-ico { color: var(--accent); }
+.nav-ico {
+  width: 19px; height: 19px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.sidebar-foot { margin-top: auto; padding-top: var(--s3); }
+
+#content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#titlebar {
+  flex: none; height: 52px; display: flex; align-items: center; gap: var(--s3);
+  padding-left: var(--s3);
+  border-bottom: 1px solid var(--border);
+  user-select: none; -webkit-user-select: none;
+}
+.titlebar-spacer { flex: 1; align-self: stretch; }
+#searchForm { display: flex; gap: var(--s2); }
+#searchForm input { width: 300px; }
+
+/* window controls — plain glyphs on transparent ground; only the
+   close button earns a color, and only on hover (Windows habit) */
+.win-controls { display: flex; align-self: stretch; }
+.win-btn {
+  width: 46px; height: 100%; padding: 0; border: none; border-radius: 0;
+  background: transparent; color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.win-btn svg {
+  width: 11px; height: 11px; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.1;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.win-btn:hover { background: color-mix(in srgb, var(--text) 9%, transparent); filter: none; }
+.win-btn:active { background: color-mix(in srgb, var(--text) 14%, transparent); filter: none; }
+.win-close:hover { background: #e81123; color: #fff; }
+.win-close:active { background: #c50f1f; color: #fff; }
+#winMaxBtn .ico-restore { display: none; }
+body.win-max #winMaxBtn .ico-restore { display: block; }
+body.win-max #winMaxBtn .ico-max { display: none; }
+/* headless/plain-browser runs have no host behind the buttons */
+body.no-host-chrome .win-controls { display: none; }
+
+/* player view: the sidebar folds to icon-only so the video keeps
+   its room; labels come back with any other view */
+#shell.play-view #sidebar { width: 68px; padding-left: var(--s1); padding-right: var(--s1); }
+#shell.play-view .logo { font-size: 0; justify-content: center; padding-left: 0; padding-right: 0; }
+#shell.play-view #mainNav button, #shell.play-view .care-btn { justify-content: center; }
+#shell.play-view .nav-label, #shell.play-view .care-label { display: none; }
+
+/* 关怀模式快捷开关：左边栏底部的一行爱心。关 = 红心描边＋淡填充，
+   安安静静；开 = 粉色实心＋一层微光，一眼能分清状态。红/粉是固定
+   语义色，不随主题色派生——换什么主题，它都还是那颗心。 */
+.care-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px var(--s2);
+  background: transparent; border-color: transparent; border-radius: var(--r-s);
+  color: var(--muted); font-weight: 500; font-size: 14px; text-align: left;
+}
+.care-btn svg { width: 21px; height: 21px; display: block; flex: none; }
+.care-btn .heart-path {
+  fill: color-mix(in srgb, #e5484d 14%, transparent);
+  stroke: #e5484d; stroke-width: 1.6; stroke-linejoin: round;
+  transition: fill .18s var(--ease), stroke .18s var(--ease);
+}
+.care-btn:hover { filter: none; color: var(--text); background: color-mix(in srgb, #e5484d 10%, transparent); }
+.care-btn[aria-pressed="true"] { filter: drop-shadow(0 0 5px rgba(255, 122, 162, .55)); }
+.care-btn[aria-pressed="true"] .heart-path { fill: #ff7aa2; stroke: #ff7aa2; }
+.care-btn[aria-pressed="true"]:hover {
+  filter: brightness(1.07) drop-shadow(0 0 6px rgba(255, 122, 162, .65));
+  background: color-mix(in srgb, #ff7aa2 12%, transparent);
+}
+
+main {
+  flex: 1; overflow-y: auto; width: 100%; max-width: 1440px; margin: 0 auto;
+  padding: var(--s3) var(--s4) 48px;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.view:not(.hidden) { animation: viewIn .18s var(--ease); }
+@keyframes viewIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* cards */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
+.card-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 220px)); gap: var(--s3); }
+.card { cursor: pointer; border-radius: var(--r-m); transition: transform .18s var(--ease); }
+.card .poster {
+  aspect-ratio: 2/3; border-radius: var(--r-m); background: var(--bg2);
+  background-size: cover; background-position: center; border: 1px solid var(--border);
+  display: flex; align-items: flex-end; padding: 6px; color: #fff;
+  transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
+}
+.card:hover { transform: translateY(-2px); }
+.card:hover .poster { border-color: color-mix(in srgb, var(--accent), transparent 40%); box-shadow: var(--shadow-card); }
+.card .poster .rem {
+  background: rgba(0,0,0,.65); border-radius: 6px; padding: 1px 6px; font-size: 11px;
+}
+.card .poster.noimg { align-items: center; justify-content: center; color: var(--muted); font-size: 13px; text-align: center; }
+.card .name { margin-top: var(--s2); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.empty { color: var(--muted); padding: var(--s4) 0; grid-column: 1 / -1; }
+/* custom home pictures: a calm full-width banner in the hot slot */
+.pics-banner {
+  position: relative; aspect-ratio: 21/9; width: 100%;
+  border-radius: var(--r-m); overflow: hidden; background: var(--bg2);
+  border: 1px solid var(--border);
+}
+.pics-banner img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity 1.2s var(--ease);
+}
+.pics-banner img.active { opacity: 1; }
+.pics-empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); padding: var(--s3); text-align: center;
+}
+.pics-dots { display: flex; gap: 6px; justify-content: center; margin-top: var(--s2); }
+.pics-dots:empty { margin-top: 0; }
+.pics-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); transition: background .3s var(--ease); }
+.pics-dot.active { background: var(--accent); }
+/* settings: home-picture thumbnails */
+.pic-thumbs { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.pic-thumb { position: relative; width: 128px; }
+.pic-thumb img {
+  width: 128px; height: 84px; object-fit: cover; display: block;
+  border-radius: var(--r-s, 8px); border: 1px solid var(--border); background: var(--bg2);
+}
+.pic-thumb .pic-del {
+  position: absolute; right: 4px; bottom: 4px; padding: 2px 10px; font-size: 12px;
+  background: rgba(0,0,0,.65); color: #fff; border: none; border-radius: 999px;
+}
+.pic-thumb .pic-del:hover { background: rgba(0,0,0,.85); filter: none; }
+.src-group-title { margin: var(--s4) 0 var(--s2); font-size: 15px; font-weight: 600; }
+.src-group-title .badge { color: var(--muted); font-size: 12px; font-weight: 400; }
+.err-note { color: #e08a8a; font-size: 12px; margin: var(--s1) 0 var(--s2); }
+/* search: per-source short statuses collapse into one horizontal strip */
+.status-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--s2) 0 var(--s3); }
+.status-chip {
+  font-size: 11px; color: var(--muted); background: var(--input-bg);
+  border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px;
+}
+
+/* browse */
+.toolbar { display: flex; gap: var(--s3); align-items: center; margin: var(--s3) 0 var(--s2); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--s3); }
+.chips button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); padding: 6px 14px; font-weight: 500; border-radius: 999px; }
+.chips button:hover { border-color: var(--accent); filter: none; }
+.chips button.active { background: var(--accent-soft); color: var(--text); border-color: var(--accent); font-weight: 600; }
+/* probed-dead line: sunk to the back of the row and greyed (still clickable) */
+.chips button.dead { opacity: .45; }
+.pager { display: flex; gap: var(--s2); align-items: center; justify-content: center; margin-top: var(--s4); color: var(--muted); }
+
+/* detail */
+.back-btn { background: transparent; color: var(--muted); padding-left: 0; font-weight: 500; }
+.back-btn:hover { color: var(--accent); filter: none; }
+.detail-head { display: flex; gap: var(--s4); margin-top: var(--s2); }
+.detail-head .poster {
+  width: 190px; aspect-ratio: 2/3; border-radius: var(--r-m); background: var(--bg2);
+  background-size: cover; background-position: center; border: 1px solid var(--border); flex: none;
+  box-shadow: var(--shadow-card);
+}
+.detail-meta p { margin: 5px 0; color: var(--muted); }
+.detail-meta p b { color: var(--text); font-weight: 500; }
+.detail-desc { margin-top: var(--s2); line-height: 1.75; color: var(--text); max-width: 900px; }
+.ep-grid { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.ep-grid button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); min-width: 74px; font-weight: 500; }
+.ep-grid button:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+.ep-grid button.dead { opacity: .45; }
+#detailBody h3.line-dead { opacity: .55; }
+
+/* player — video is the hero, chrome recedes */
+.play-layout { display: flex; gap: var(--s3); align-items: flex-start; }
+.play-main { flex: 1; min-width: 0; }
+.play-main h2 { margin: var(--s3) 0 var(--s2); transition: opacity .3s var(--ease); }
+#playMsg .switch-line-btn { margin-left: var(--s2); }
+.video-wrap { position: relative; background: #000; border-radius: var(--r-m); overflow: hidden; box-shadow: var(--shadow-pop); }
+video { width: 100%; aspect-ratio: 16/9; display: block; background: #000; }
+
+/* true fullscreen: the video takes over the whole screen, alone.
+   The host window goes borderless-fullscreen (Go binding) and this
+   layout layer hides every other UI element, so one click on 全屏
+   is the real thing — no second click on the video's own controls. */
+body.fs-mode { overflow: hidden; }
+body.fs-mode .video-wrap {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  border-radius: 0; box-shadow: none; z-index: 200;
+}
+body.fs-mode video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
+body.fs-mode #sidebar, body.fs-mode #titlebar, body.fs-mode #playBack, body.fs-mode .play-side,
+body.fs-mode .play-main h2, body.fs-mode .play-controls, body.fs-mode #playMsg {
+  display: none !important;
+}
+.fs-exit {
+  display: none; position: absolute; top: 18px; right: 18px; z-index: 5;
+  background: rgba(18, 18, 26, .72); color: #fff; font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px; padding: 8px 18px;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+body.fs-mode .fs-exit { display: block; opacity: 1; transition: opacity .3s var(--ease); }
+body.fs-mode .play-layout.idle .fs-exit { opacity: 0; pointer-events: none; }
+body.fs-mode .play-layout.idle .video-wrap { cursor: none; }
+.play-controls { display: flex; gap: var(--s3); align-items: center; margin: var(--s2) 0; flex-wrap: wrap; transition: opacity .3s var(--ease); }
+.play-layout.idle .play-controls, .play-layout.idle .play-main h2 { opacity: .22; }
+.play-layout.idle video { cursor: none; }
+.play-side {
+  width: 300px; flex: none; background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--r-m); padding: var(--s3); max-height: 76vh; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.ep-list { display: flex; flex-direction: column; gap: 6px; }
+.side-label { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.ep-list button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); text-align: left; font-weight: 500; }
+.ep-list button:hover { border-color: var(--accent); filter: none; }
+.ep-list button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.chk { cursor: pointer; color: var(--text); }
+
+/* panels & source management */
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-m); padding: var(--s3); margin: var(--s3) 0; }
+/* 设置页底部的关于块：品牌猫大瓷砖＋名字＋一句小话，克制不抢戏 */
+.about-panel { display: flex; align-items: center; gap: var(--s3); }
+.about-cat {
+  width: 88px; height: 88px; flex: none; object-fit: contain;
+  background: #fff; border: 1px solid var(--border); border-radius: 16px;
+  padding: 6px; box-shadow: 0 1px 4px rgb(0 0 0 / .18);
+}
+.about-name { font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+.about-name span { color: var(--accent); }
+.about-text .hint { margin-top: 4px; }
+html.care .about-cat { width: 108px; height: 108px; border-radius: 18px; }
+.inline-form { display: flex; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); align-items: center; }
+.inline-form input[type="text"] { flex: 1; min-width: 180px; }
+.sub-row, .src-row {
+  display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3);
+  border: 1px solid var(--border); border-radius: var(--r-m); margin-bottom: var(--s2); background: var(--bg2);
+  transition: border-color .18s var(--ease);
+}
+.sub-row:hover, .src-row:hover { border-color: color-mix(in srgb, var(--accent), transparent 55%); }
+.sub-row .grow, .src-row .grow { flex: 1; min-width: 0; }
+.sub-row .url, .src-row .url { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag { font-size: 11px; background: var(--accent-soft); color: var(--text); border-radius: 999px; padding: 1px 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border); flex: none; }
+.dot.ok { background: #4caf7d; }
+.dot.fail { background: #d84f57; }
+.switch { position: relative; width: 40px; height: 23px; flex: none; }
+.switch input { opacity: 0; width: 100%; height: 100%; position: absolute; margin: 0; cursor: pointer; }
+.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch .track { position: absolute; inset: 0; background: var(--border); border-radius: 999px; transition: background-color .18s var(--ease); pointer-events: none; }
+.switch .track::after { content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: left .18s var(--ease); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.switch input:checked + .track { background: var(--accent-fill); }
+.switch input:checked + .track::after { left: 20px; }
+.btn-row { display: flex; gap: var(--s2); margin-top: var(--s2); }
+.danger-zone { border-color: rgba(216, 79, 87, .4); }
+
+/* settings */
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: var(--s2); }
+.swatches button { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 2px solid transparent; }
+.swatches button:hover { transform: scale(1.08); filter: none; }
+.swatches button.active { border-color: var(--text); }
+.fld { display: block; margin: 6px 0; color: var(--muted); }
+.fld select, .fld input { margin-left: var(--s2); }
+/* segmented picker （关怀模式档位）: a pill track, one filled segment */
+.seg { display: inline-flex; gap: 2px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 999px; padding: 3px; }
+.seg button { background: transparent; color: var(--muted); border: none; border-radius: 999px; padding: 7px 20px; font-weight: 500; }
+.seg button:hover { color: var(--text); filter: none; }
+.seg button.active { background: var(--accent-fill); color: #fff; font-weight: 600; }
+/* 设置页底部的应用条：吸底常驻，改动攒着没生效时按钮亮起来提醒 */
+.settings-actions {
+  position: sticky; bottom: 12px; z-index: 5;
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--s2);
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-m);
+  padding: var(--s2) var(--s3); margin: var(--s3) 0; box-shadow: var(--shadow-card);
+}
+#applySettingsBtn { background: var(--input-bg); color: var(--muted); border-color: var(--border); font-weight: 500; }
+#applySettingsBtn:hover { border-color: var(--muted); filter: none; }
+#applySettingsBtn.dirty { background: var(--accent-fill); color: #fff; border-color: transparent; font-weight: 600; }
+#applySettingsBtn.dirty:hover { filter: brightness(1.09); }
+
+/* modal & toast — overlay materials, used sparingly */
+.modal {
+  position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+}
+.modal-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-l);
+  padding: var(--s4); max-width: 440px; margin: 0 var(--s3); box-shadow: var(--shadow-pop);
+  animation: viewIn .18s var(--ease);
+}
+.modal-text { line-height: 1.8; margin: 0 0 var(--s3); }
+#resetCancel { background: var(--input-bg); color: var(--text); border-color: var(--border); font-weight: 500; }
+#resetCancel:hover { border-color: var(--muted); filter: none; }
+.toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+  background: var(--bar-bg); color: var(--text); border: 1px solid var(--accent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  padding: 9px 18px; border-radius: 999px; z-index: 60; font-size: 13px;
+  box-shadow: var(--shadow-card);
+}
+
+/* 关怀模式 (care mode): for older viewers — three tiers （轻度/中度/重度）,
+   picked in 设置， toggled by the sidebar heart. applySettings puts
+   .care plus exactly one of .care-light/.care-medium/.care-heavy on
+   <html>; each tier below is a full override set (the stylesheet is
+   px-based, so explicit overrides rather than a root-size bump).
+   中度 is the original round-7 sizing (~+25%); 轻度 ≈ +15%, 重度 ≈
+   +40%. Tap targets never drop below 44px in any tier (48px at
+   heavy), and --muted is pulled toward the main text color — one
+   notch per tier — because grey-on-dark is the first thing ageing
+   eyes lose. Everything layers over any theme preset / dark / light /
+   custom color combination: only sizes, spacing, target sizes and
+   --muted change. */
+html.care .detail-meta p { margin: 8px 0; }
+
+/* —— 轻度 (light, ≈ +15%) —— */
+html.care-light[data-theme="dark"] { --muted: #b8b8cc; }
+html.care-light[data-theme="light"] { --muted: #565668; }
+html.care-light body { font-size: 16px; line-height: 1.55; }
+html.care-light h2 { font-size: 23px; }
+html.care-light h3 { font-size: 17px; }
+html.care-light h2 small, html.care-light .hint { font-size: 14px; }
+html.care-light button {
+  font-size: 15px; line-height: 1.55; min-height: 44px; padding: 9px 18px;
+}
+html.care-light input[type="text"], html.care-light input[type="number"], html.care-light select {
+  font-size: 15px; min-height: 44px; padding: 9px 13px;
+}
+html.care-light .logo { font-size: 23px; }
+html.care-light .logo-cat { width: 40px; height: 40px; border-radius: 11px; }
+html.care-light .care-btn { min-height: 44px; }
+html.care-light .care-btn svg { width: 24px; height: 24px; }
+html.care-light #searchForm input { width: 340px; }
+html.care-light #sidebar { width: 232px; }
+html.care-light #shell.play-view #sidebar { width: 76px; }
+html.care-light .grid, html.care-light .card-row {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+html.care-light .card .name { font-size: 15px; }
+html.care-light .card .sub { font-size: 13px; }
+html.care-light .card .poster .rem { font-size: 13px; padding: 2px 8px; }
+html.care-light .card .poster.noimg { font-size: 15px; }
+html.care-light .empty { font-size: 16px; }
+html.care-light .status-chip { font-size: 13px; padding: 4px 11px; }
+html.care-light .err-note { font-size: 14px; }
+html.care-light .src-group-title { font-size: 17px; }
+html.care-light .src-group-title .badge { font-size: 14px; }
+html.care-light .chips button { min-height: 44px; font-size: 15px; padding: 8px 16px; }
+html.care-light .ep-grid button { min-height: 44px; min-width: 78px; font-size: 15px; }
+html.care-light .side-label { font-size: 14px; }
+html.care-light .ep-list button { min-height: 44px; font-size: 15px; padding: 9px 12px; }
+html.care-light .play-side { width: 320px; }
+html.care-light .sub-row .url, html.care-light .src-row .url { font-size: 13px; }
+html.care-light .tag { font-size: 13px; padding: 2px 9px; }
+html.care-light .chk input[type="checkbox"] { width: 19px; height: 19px; }
+html.care-light .switch { width: 48px; height: 27px; }
+html.care-light .switch .track::after { width: 21px; height: 21px; }
+html.care-light .switch input:checked + .track::after { left: 24px; }
+html.care-light .swatches button { width: 44px; height: 44px; }
+html.care-light .modal-card { max-width: 500px; }
+html.care-light .toast { font-size: 15px; padding: 11px 20px; }
+
+/* —— 中度 (medium, ≈ +25% — the original round-7 sizing) —— */
+html.care-medium[data-theme="dark"] { --muted: #c8c8da; }
+html.care-medium[data-theme="light"] { --muted: #48485c; }
+html.care-medium body { font-size: 17.5px; line-height: 1.6; }
+html.care-medium h2 { font-size: 25px; }
+html.care-medium h3 { font-size: 19px; }
+html.care-medium h2 small, html.care-medium .hint { font-size: 15px; }
+html.care-medium button {
+  font-size: 16px; line-height: 1.55; min-height: 44px; padding: 10px 20px;
+}
+html.care-medium input[type="text"], html.care-medium input[type="number"], html.care-medium select {
+  font-size: 16px; min-height: 44px; padding: 10px 14px;
+}
+html.care-medium .logo { font-size: 25px; }
+html.care-medium .logo-cat { width: 44px; height: 44px; border-radius: 12px; }
+html.care-medium .care-btn { min-height: 44px; }
+html.care-medium .care-btn svg { width: 25px; height: 25px; }
+html.care-medium #searchForm input { width: 360px; }
+html.care-medium #sidebar { width: 248px; }
+html.care-medium #shell.play-view #sidebar { width: 84px; }
+html.care-medium .grid, html.care-medium .card-row {
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+}
+html.care-medium .card .name { font-size: 16px; }
+html.care-medium .card .sub { font-size: 14px; }
+html.care-medium .card .poster .rem { font-size: 14px; padding: 2px 8px; }
+html.care-medium .card .poster.noimg { font-size: 16px; }
+html.care-medium .empty { font-size: 17.5px; }
+html.care-medium .status-chip { font-size: 14px; padding: 4px 12px; }
+html.care-medium .err-note { font-size: 15px; }
+html.care-medium .src-group-title { font-size: 19px; }
+html.care-medium .src-group-title .badge { font-size: 15px; }
+html.care-medium .chips button { min-height: 44px; font-size: 16px; padding: 8px 18px; }
+html.care-medium .ep-grid button { min-height: 44px; min-width: 84px; font-size: 16px; }
+html.care-medium .side-label { font-size: 15px; }
+html.care-medium .ep-list button { min-height: 44px; font-size: 16px; padding: 10px 12px; }
+html.care-medium .play-side { width: 340px; }
+html.care-medium .sub-row .url, html.care-medium .src-row .url { font-size: 14px; }
+html.care-medium .tag { font-size: 14px; padding: 2px 10px; }
+html.care-medium .chk input[type="checkbox"] { width: 20px; height: 20px; }
+html.care-medium .switch { width: 52px; height: 30px; }
+html.care-medium .switch .track::after { width: 24px; height: 24px; }
+html.care-medium .switch input:checked + .track::after { left: 25px; }
+html.care-medium .swatches button { width: 44px; height: 44px; }
+html.care-medium .modal-card { max-width: 520px; }
+html.care-medium .toast { font-size: 16px; padding: 12px 22px; }
+
+/* —— 重度 (heavy, ≈ +40%) —— */
+html.care-heavy[data-theme="dark"] { --muted: #d4d4e4; }
+html.care-heavy[data-theme="light"] { --muted: #3e3e52; }
+html.care-heavy body { font-size: 20px; line-height: 1.65; }
+html.care-heavy h2 { font-size: 28px; }
+html.care-heavy h3 { font-size: 21px; }
+html.care-heavy h2 small, html.care-heavy .hint { font-size: 16px; }
+html.care-heavy button {
+  font-size: 18px; line-height: 1.6; min-height: 48px; padding: 12px 22px;
+}
+html.care-heavy input[type="text"], html.care-heavy input[type="number"], html.care-heavy select {
+  font-size: 18px; min-height: 48px; padding: 11px 15px;
+}
+html.care-heavy .logo { font-size: 28px; }
+html.care-heavy .logo-cat { width: 48px; height: 48px; border-radius: 13px; }
+html.care-heavy .care-btn { min-height: 48px; }
+html.care-heavy .care-btn svg { width: 28px; height: 28px; }
+html.care-heavy #searchForm input { width: 380px; }
+html.care-heavy #sidebar { width: 264px; }
+html.care-heavy #shell.play-view #sidebar { width: 92px; }
+html.care-heavy .grid, html.care-heavy .card-row {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+html.care-heavy .card .name { font-size: 18px; }
+html.care-heavy .card .sub { font-size: 15px; }
+html.care-heavy .card .poster .rem { font-size: 15px; padding: 3px 9px; }
+html.care-heavy .card .poster.noimg { font-size: 18px; }
+html.care-heavy .empty { font-size: 20px; }
+html.care-heavy .status-chip { font-size: 15px; padding: 5px 13px; }
+html.care-heavy .err-note { font-size: 16px; }
+html.care-heavy .src-group-title { font-size: 21px; }
+html.care-heavy .src-group-title .badge { font-size: 16px; }
+html.care-heavy .chips button { min-height: 48px; font-size: 18px; padding: 9px 20px; }
+html.care-heavy .ep-grid button { min-height: 48px; min-width: 96px; font-size: 18px; }
+html.care-heavy .side-label { font-size: 16px; }
+html.care-heavy .ep-list button { min-height: 48px; font-size: 18px; padding: 11px 13px; }
+html.care-heavy .play-side { width: 380px; }
+html.care-heavy .sub-row .url, html.care-heavy .src-row .url { font-size: 15px; }
+html.care-heavy .tag { font-size: 15px; padding: 3px 11px; }
+html.care-heavy .chk input[type="checkbox"] { width: 22px; height: 22px; }
+html.care-heavy .switch { width: 58px; height: 34px; }
+html.care-heavy .switch .track::after { width: 28px; height: 28px; }
+html.care-heavy .switch input:checked + .track::after { left: 27px; }
+html.care-heavy .swatches button { width: 48px; height: 48px; }
+html.care-heavy .modal-card { max-width: 560px; }
+html.care-heavy .toast { font-size: 17px; padding: 13px 24px; }
+
+/* motion: honor reduced-motion everywhere */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  .card:hover { transform: none; }
+  .swatches button:hover { transform: none; }
+}

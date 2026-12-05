@@ -1,0 +1,11 @@
+#EXTM3U
+#EXTINF:-1 group-title="精选直播",CCTV-13
+http://ali-m-l.cztv.com/channels/lantian/channel21/1080p.m3u8
+#EXTINF:-1 group-title="精选直播",CCTV-6
+http://69.30.245.50/live/cctv6.m3u8
+#EXTINF:-1 group-title="精选直播",CCTV-9
+https://xykt-fix.github.io/Y77.m3u8
+#EXTINF:-1 group-title="精选直播",CCTV-17
+http://74.91.26.218:82/live/cctv17hd.m3u8
+#EXTINF:-1 group-title="精选直播",浙江卫视
+http://ali-xwl.cztv.com/live/channel011080Plxw.m3u8

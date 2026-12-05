@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>喵看</title>
+<link rel="stylesheet" href="style.css">
+<script src="hls.min.js"></script>
+</head>
+<body>
+<div id="shell">
+  <aside id="sidebar">
+    <div class="logo" id="logoHome"><img class="logo-cat" src="catlogo.png" alt="">喵<span>看</span></div>
+    <nav id="mainNav">
+      <button data-nav="home" class="active"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5.5h4V20"/></svg><span class="nav-label">首页</span></button>
+      <button data-nav="browse"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span class="nav-label">分类</span></button>
+      <button data-nav="favorites"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10V20l-5-3.8L7 20z"/></svg><span class="nav-label">收藏</span></button>
+      <button data-nav="sources"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9 4.7-9 4.7-9-4.7z"/><path d="M3.6 13.4L12 17.8l8.4-4.4"/></svg><span class="nav-label">源管理</span></button>
+      <button data-nav="settings"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6M16 6h4M4 12h10M18 12h2M4 18h3M11 18h9"/><circle cx="13" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg><span class="nav-label">设置</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <button id="careBtn" class="care-btn" type="button" title="关怀模式：让字和按钮变大，看剧不费眼（点一下开启）" aria-label="关怀模式" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="heart-path" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><span class="care-label">关怀模式</span>
+      </button>
+    </div>
+  </aside>
+  <div id="content">
+    <header id="titlebar">
+      <form id="searchForm">
+        <input id="searchInput" type="text" placeholder="想看点啥？输个片名试试～" autocomplete="off">
+        <button type="submit">搜一下</button>
+      </form>
+      <div class="titlebar-spacer"></div>
+      <div class="win-controls">
+        <button id="winMinBtn" class="win-btn" type="button" title="最小化" aria-label="最小化"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg></button>
+        <button id="winMaxBtn" class="win-btn" type="button" title="最大化" aria-label="最大化"><svg class="ico-max" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7"/></svg><svg class="ico-restore" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 4.5h6v6h-6z"/><path d="M4.5 9.5h-2v-7h7v2"/></svg></button>
+        <button id="winCloseBtn" class="win-btn win-close" type="button" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+      </div>
+    </header>
+
+    <main id="app">
+  <!-- 首页 -->
+  <section id="view-home" class="view">
+    <div id="continueBlock" class="hidden">
+      <h2>接着看 <small>上次还没看完的</small></h2>
+      <div id="continueGrid" class="card-row"></div>
+    </div>
+    <div id="hotBlock" class="hidden">
+      <h2>热门推荐 <small>豆瓣热门 · 点开就搜</small></h2>
+      <div id="hotGrid" class="grid"></div>
+    </div>
+    <div id="picsBlock" class="hidden">
+      <div id="picsBanner" class="pics-banner"></div>
+      <div id="picsDots" class="pics-dots"></div>
+    </div>
+  </section>
+
+  <!-- 搜索结果 -->
+  <section id="view-search" class="view hidden">
+    <h2 id="searchTitle">搜索结果</h2>
+    <div id="searchResults"><div class="empty">正在挨个源问一遍…</div></div>
+  </section>
+
+  <!-- 分类浏览 -->
+  <section id="view-browse" class="view hidden">
+    <div class="toolbar">
+      <label>片源 <select id="browseSource"></select></label>
+    </div>
+    <div id="browseCats" class="chips"></div>
+    <div id="browseGrid" class="grid"><div class="empty">挑个分类看看吧</div></div>
+    <div id="browsePager" class="pager"></div>
+  </section>
+
+  <!-- 收藏 -->
+  <section id="view-favorites" class="view hidden">
+    <h2>我的收藏</h2>
+    <div id="favGrid" class="grid"><div class="empty">还没有收藏哦～看到喜欢的，点个收藏放进来吧</div></div>
+  </section>
+
+  <!-- 详情 -->
+  <section id="view-detail" class="view hidden">
+    <button class="back-btn" id="detailBack">← 返回</button>
+    <div id="detailBody"><div class="empty">正在拿详情…</div></div>
+  </section>
+
+  <!-- 播放器 -->
+  <section id="view-play" class="view hidden">
+    <button class="back-btn" id="playBack">← 返回详情</button>
+    <div class="play-layout">
+      <div class="play-main">
+        <div class="video-wrap"><video id="video" controls playsinline></video><button id="fsExitBtn" class="fs-exit" type="button">退出全屏</button></div>
+        <h2 id="playTitle"></h2>
+        <div class="play-controls">
+          <label>倍速
+            <select id="rateSel">
+              <option value="0.5">0.5x</option>
+              <option value="0.75">0.75x</option>
+              <option value="1">1x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+              <option value="2">2x</option>
+            </select>
+          </label>
+          <label class="chk"><input type="checkbox" id="autoNextChk"> 自动连播下一集</label>
+          <button id="prevEp" class="mini-btn">上一集</button>
+          <button id="nextEp" class="mini-btn">下一集</button>
+          <button id="fsBtn" class="mini-btn">全屏</button>
+        </div>
+        <div id="playMsg" class="hint"></div>
+      </div>
+      <aside class="play-side">
+        <div id="playLines" class="chips"></div>
+        <div id="playEps" class="ep-list"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 源管理 -->
+  <section id="view-sources" class="view hidden">
+    <h2>源管理 <small>源归你管，想用哪个用哪个</small></h2>
+
+    <div class="panel">
+      <h3>订阅</h3>
+      <div id="subList"></div>
+      <form id="subForm" class="inline-form">
+        <input id="subUrl" type="text" placeholder="粘贴订阅地址（JSON）">
+        <input id="subName" type="text" placeholder="起个名（可不填）">
+        <button type="submit">添加订阅</button>
+        <button type="button" id="refreshSubs" class="mini-btn">刷新全部订阅</button>
+      </form>
+      <div id="subMsg" class="hint"></div>
+    </div>
+
+    <div class="panel">
+      <h3>点播源</h3>
+      <div id="vodSourceList"></div>
+      <form id="customForm" class="inline-form">
+        <input id="customName" type="text" placeholder="源名称">
+        <input id="customUrl" type="text" placeholder="接口地址（苹果CMS）">
+        <button type="submit">加个自定义源</button>
+      </form>
+      <div id="customMsg" class="hint"></div>
+    </div>
+
+    <div class="panel">
+      <h3>配置备份</h3>
+      <p class="hint">把你的源、收藏和设置打包带走，换电脑也不怕。</p>
+      <div class="btn-row">
+        <button id="exportCfgBtn">导出配置</button>
+        <button id="importCfgBtn">导入配置</button>
+      </div>
+      <div id="backupMsg" class="hint"></div>
+    </div>
+
+    <div class="panel danger-zone">
+      <h3>恢复与重置</h3>
+      <p class="hint">删错了别慌，官方默认源随时能请回来；真想推倒重来，重置会把仓库清得干干净净。</p>
+      <div class="btn-row">
+        <button id="restoreDefaultBtn">恢复默认订阅</button>
+        <button id="resetBtn" class="danger">重置源设置</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section id="view-settings" class="view hidden">
+    <h2>设置 <small>把界面调成你喜欢的样子</small></h2>
+    <div class="panel">
+      <h3>主题色</h3>
+      <div id="themeSwatches" class="swatches"></div>
+      <label class="inline-form">自定义 <input type="color" id="customColor"> <span class="hint">点色块选你自己的颜色</span></label>
+      <label class="chk" style="display:block;margin-top:10px"><input type="checkbox" id="darkChk"> 深色模式</label>
+    </div>
+    <div class="panel">
+      <h3>关怀模式</h3>
+      <p class="hint">开关在左边栏的爱心上，这里选大小档位</p>
+      <div class="seg" id="careLevels" role="group" aria-label="关怀模式档位" style="margin-top:10px">
+        <button type="button" data-level="light" class="active">轻度</button>
+        <button type="button" data-level="medium">中度</button>
+        <button type="button" data-level="heavy">重度</button>
+      </div>
+      <p class="hint" id="careLevelHint" style="margin-top:6px">字稍大一点，看着更轻松</p>
+    </div>
+    <div class="panel">
+      <h3>播放默认</h3>
+      <label class="fld">默认倍速
+        <select id="setRate">
+          <option value="0.5">0.5x</option><option value="0.75">0.75x</option>
+          <option value="1">1x</option><option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option><option value="2">2x</option>
+        </select>
+      </label>
+      <label class="chk" style="display:block;margin:8px 0"><input type="checkbox" id="setAutoNext"> 自动连播下一集</label>
+      <label class="fld">片头跳过（秒） <input type="number" id="setSkip" min="0" max="600" step="5"></label>
+    </div>
+    <div class="panel">
+      <h3>首页</h3>
+      <label class="fld">打开软件先看
+        <select id="setHomeView">
+          <option value="home">首页</option>
+          <option value="favorites">收藏</option>
+        </select>
+      </label>
+      <label class="fld">首页展示
+        <select id="setHomeShow">
+          <option value="hot">热门推荐</option>
+          <option value="custom">自定义图片</option>
+          <option value="none">不展示</option>
+        </select>
+      </label>
+      <p class="hint" style="margin-top:4px">切到其他展示方式，会把上传的图片都清掉哦</p>
+      <div id="homePicBox" style="margin-top:10px">
+        <div class="inline-form" style="align-items:center">
+          <span>我的图片 <span id="homePicCount" class="hint">0/6</span></span>
+          <button type="button" id="homePicAddBtn" class="mini-btn">上传图片</button>
+          <input type="file" id="homePicFile" accept="image/jpeg,image/png,image/gif" multiple hidden>
+        </div>
+        <p class="hint" style="margin-top:4px">横图效果最好，存的时候会自动裁成统一的宽幅，太高的图会取中间一条</p>
+        <div id="homePicList" class="pic-thumbs"></div>
+        <div id="homePicMsg" class="hint"></div>
+      </div>
+      <div id="settingsMsg" class="hint"></div>
+    </div>
+    <div class="panel about-panel">
+      <img class="about-cat" src="catlogo.png" alt="喵看 logo">
+      <div class="about-text">
+        <div class="about-name">喵<span>看</span></div>
+        <p class="hint">一只爱看剧的猫</p>
+      </div>
+    </div>
+    <div class="settings-actions">
+      <span class="hint" id="applySettingsHint"></span>
+      <button type="button" id="applySettingsBtn">应用并生效</button>
+    </div>
+  </section>
+    </main>
+  </div>
+</div>
+
+<!-- 重置确认弹窗 -->
+<div id="resetModal" class="modal hidden">
+  <div class="modal-card">
+    <p class="modal-text">要把小仓库清空吗？所有订阅和你自己 DIY 的源都会被清掉，删了就找不回来啦。要是后悔，官方默认源还能用「恢复默认订阅」一键请回来～</p>
+    <div class="btn-row">
+      <button id="resetCancel">再想想</button>
+      <button id="resetConfirm" class="danger">确认清空</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导入配置确认弹窗 -->
+<div id="importModal" class="modal hidden">
+  <div class="modal-card">
+    <p class="modal-text">导入会把现在的源、收藏和设置都换成备份里的样子。别怕，我会先把你现在的配置另存一份。</p>
+    <div class="btn-row">
+      <button id="importCancel">再想想</button>
+      <button id="importConfirm">确定导入</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
