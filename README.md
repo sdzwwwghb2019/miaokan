@@ -164,15 +164,15 @@
 - [hls.js](https://github.com/video-dev/hls.js)（Apache-2.0）—— HLS 播放全靠它。
 - [go-webview2](https://github.com/jchv/go-webview2)（MIT）—— 让小小的 exe 能开出窗口。
 
-## 自己编译 / 参与开发
+## 参与开发
 
-下载 exe 就能用，这一节不用看——它是写给想自己动手的朋友的。
+**从源码构建**：需要 Go 1.23+。详细步骤见 [BUILD.md](BUILD.md)，
+也可以直接运行项目根目录的 `build.bat`。
 
-想从源码编译：需要 Go 1.23+，在项目根目录双击 `build.bat` 就行
-（或者照着 [BUILD.md](BUILD.md) 里的命令来），编出来的就是同款 `喵看.exe`。
+**本地自测**：无头模式（仅非 Windows 平台）直接 `go run .` 后访问打印的地址；
+真实源联调测试：`LITV_LIVE=1 go test ./internal/app/ -run TestLive -v`。
 
-想参与开发，或者好奇这软件是怎么做出来的：开发记录在
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) 里，欢迎提 Issue 和 PR～
+更完整的开发记录见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ## 许可证
 
