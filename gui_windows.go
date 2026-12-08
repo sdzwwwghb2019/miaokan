@@ -88,6 +88,40 @@ func runApp(url string) {
 		setImmersiveDarkMode(hwnd, dark)
 	})
 
+	// 摸鱼模式的老板键 (round 25, implemented below): the page reports
+	// the stealth toggle through this binding, exactly like the frame
+	// dark sync above — hotkey registered only while stealth is on, so
+	// a normal user's Ctrl+` is never stolen. Turning stealth off while
+	// the window is boss-hidden brings the window back first: nobody
+	// gets locked out of their own app.
+	bossKey.hwnd = hwnd
+	bossKey.eval = func(js string) { w.Eval(js) }
+	_ = w.Bind("litevSetStealth", func(on bool) {
+		bossKey.on.Store(on)
+		// Registration is state-tracked and idempotent: applySettings
+		// re-reports the toggle on every settings change, and blindly
+		// re-registering / unregistering on each report is exactly the
+		// kind of churn that can leave the hotkey dead after the first
+		// use. Only real transitions touch the OS.
+		if on && bossKey.registered.CompareAndSwap(false, true) {
+			r, _, _ := procRegisterHotKey.Call(hwnd, bossHotkeyID,
+				modControlKey|modNoRepeat, vkOem3)
+			if r == 0 {
+				// Taken (another instance or app holds Ctrl+`):
+				// don't claim registration — the next settings
+				// change re-reports and retries.
+				bossKey.registered.Store(false)
+			}
+		}
+		if !on && bossKey.registered.CompareAndSwap(true, false) {
+			procUnregisterHotKey.Call(hwnd, bossHotkeyID)
+			if bossKey.hidden.Load() {
+				procShowWindow.Call(hwnd, swShow)
+				bossKey.hidden.Store(false)
+			}
+		}
+	})
+
 	// 配置导入/导出（round 15, implemented below): native save/open
 	// dialogs pick the path; the zip itself comes from / goes to the
 	// local server's backup endpoints, so the format logic stays in
@@ -103,6 +137,60 @@ func runApp(url string) {
 
 	w.Navigate(url)
 	w.Run()
+}
+
+// --- boss key （摸鱼模式， round 25) -------------------------------------------
+//
+// Ctrl+` (the grave key under Esc) is a GLOBAL hotkey, registered only
+// while 摸鱼模式 is on — the page drives registration through the
+// litevSetStealth binding, mirroring the frame-dark sync. WM_HOTKEY is
+// intercepted in the frameless WndProc below. One press hides the
+// window completely (no taskbar button) after pausing the video and
+// closing any picture-in-picture window via Eval; the next press
+// brings the window back, still paused — restoring must never blare
+// sound at the wrong moment, so resuming is the user's own click.
+const (
+	wmHotkey      = 0x0312
+	bossHotkeyID  = 1
+	modControlKey = 0x0002
+	modNoRepeat   = 0x4000
+	vkOem3        = 0xC0 // VK_OEM_3: the `~ key
+)
+
+type bossKeyState struct {
+	hwnd       uintptr
+	eval       func(string)
+	on         atomic.Bool
+	hidden     atomic.Bool
+	registered atomic.Bool
+}
+
+var bossKey bossKeyState
+
+func toggleBossKey() {
+	if bossKey.hwnd == 0 || !bossKey.on.Load() {
+		return
+	}
+	if bossKey.hidden.Load() {
+		procShowWindow.Call(bossKey.hwnd, swShow)
+		// 拉到最前，光 ShowWindow 不够：窗口藏起来之后焦点早被别的
+		// 程序拿走了，恢复出来的窗口可能静静躺在别人身后，看着就像
+		// "按了没反应"（Si v2 实测：第一次能藏，后面按了没动静——
+		// 其实窗口在别的窗口背后反复藏/现）。短暂置顶再撤掉是这类
+		// 老板键软件的标准做法：窗口冒到最前，但不长期霸占置顶。
+		procSetWindowPos.Call(bossKey.hwnd, uintptr(hwndTopmost), 0, 0, 0, 0,
+			swpNoMove|swpNoSize|swpShowWindow)
+		procSetWindowPos.Call(bossKey.hwnd, uintptr(hwndNoTopmost), 0, 0, 0, 0,
+			swpNoMove|swpNoSize|swpShowWindow)
+		procSetForeground.Call(bossKey.hwnd)
+		bossKey.hidden.Store(false)
+		return
+	}
+	if bossKey.eval != nil {
+		bossKey.eval(`(function(){var v=document.getElementById('video');if(v&&!v.paused){v.pause();}if(document.pictureInPictureElement){document.exitPictureInPicture();}})()`)
+	}
+	procShowWindow.Call(bossKey.hwnd, swHide)
+	bossKey.hidden.Store(true)
 }
 
 // --- true fullscreen (Win32) -------------------------------------------------
@@ -133,6 +221,9 @@ var (
 	procIsZoomed           = user32.NewProc("IsZoomed")
 	procReleaseCapture     = user32.NewProc("ReleaseCapture")
 	procSendMessage        = user32.NewProc("SendMessageW")
+	procRegisterHotKey     = user32.NewProc("RegisterHotKey")
+	procUnregisterHotKey   = user32.NewProc("UnregisterHotKey")
+	procSetForeground      = user32.NewProc("SetForegroundWindow")
 	procGetSystemMetrics   = user32.NewProc("GetSystemMetrics")
 )
 
@@ -165,6 +256,7 @@ const (
 
 	swpNoSize        = 0x0001
 	swpNoMove        = 0x0002
+	swpShowWindow    = 0x0040
 	swpNoZOrder      = 0x0004
 	swpNoOwnerZOrder = 0x0200
 	swpFrameChanged  = 0x0020
@@ -174,8 +266,17 @@ const (
 	swRestore       = 9
 	swShowMaximized = 3
 	swMinimize      = 6
+	swHide          = 0
+	swShow          = 5
 
 	hwndTop = 0 // HWND_TOP
+)
+
+// HWND_TOPMOST / HWND_NOTOPMOST are -1 / -2 as handles; variables for
+// the same sign-extension reason as gwlpWndProc.
+var (
+	hwndTopmost   = int32(-1)
+	hwndNoTopmost = int32(-2)
 )
 
 // gwlStyle is GWL_STYLE (-16). It stays a variable so that converting
@@ -430,6 +531,10 @@ func framelessWndProc(hwnd, msg, wParam uintptr, lParam unsafe.Pointer) (ret uin
 			ret = st.callOrig(hwnd, msg, wParam, uintptr(lParam))
 		}
 	}()
+	if msg == wmHotkey && wParam == bossHotkeyID {
+		toggleBossKey()
+		return 0
+	}
 	if st.fs == nil || !st.fs.isActive() {
 		switch msg {
 		case wmNcCalcSize:

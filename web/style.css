@@ -306,6 +306,36 @@ main {
 .play-main h2 { margin: var(--s3) 0 var(--s2); transition: opacity .3s var(--ease); }
 #playMsg .switch-line-btn { margin-left: var(--s2); }
 .video-wrap { position: relative; background: #000; border-radius: var(--r-m); overflow: hidden; box-shadow: var(--shadow-pop); }
+/* 播放氛围光 (round 22, 方案 B)：小 canvas 垫在视频框身后向四周溢出，
+   只负责「光」——.video-wrap 自己 overflow:hidden，在框内放会被裁掉，
+   所以必须同级垫底再让框压上来。全屏时框是 fixed 盖满全屏，光无处
+   可溢，直接关掉。 */
+.video-stage { position: relative; }
+.video-stage .video-wrap { z-index: 1; }
+#ambientGlow { position: absolute; inset: -26px; width: calc(100% + 52px); height: calc(100% + 52px); z-index: 0; display: block; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(42px) saturate(1.5); border-radius: var(--r-l); }
+#ambientGlow.on { opacity: .5; }
+body.fs-mode #ambientGlow { display: none; }
+
+/* 播放页撑满 + 整页氛围底衬 (round 23, 问题 1 的方案 1+2)：以前播放页
+   内容只占上半截，选集栏半路截断、视频下方留死黑，边框又硬又直所以
+   看着突兀。结构上让播放页至少撑满内容区高度：选集栏整高、栏内自己
+   滚动，视频组在左列里垂直居中；观感上再把氛围光放大成整页底衬
+   （#ambientBg 铺满播放页，极淡），空着的地方带着一点画面颜色，
+   不再是死黑一片。底衬只在播放页内，跟着氛围光开关走。
+   注意 .play-side 的 max-height 上限必须留着（按视口算，不能按内容
+   算）：第一版把上限去掉后，集数多的剧会让选集栏的内容高度反过来
+   把整行撑到几千像素，视频被垂直居中顶出大片空白（Si 2026-12-07
+   真机实测）。上限在，栏高由视口封顶、栏内滚动，行高才由视频列和
+   封顶后的栏高决定。 */
+#view-play { position: relative; min-height: 100%; }
+#view-play:not(.hidden) { display: flex; flex-direction: column; }
+#view-play .play-layout { flex: 1; align-items: stretch; }
+#view-play .play-main { display: flex; flex-direction: column; justify-content: center; }
+#view-play .play-side { max-height: calc(100vh - 132px); }
+#view-play > *:not(#ambientBg) { position: relative; z-index: 1; }
+#ambientBg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(60px) saturate(1.4) brightness(.55); }
+#ambientBg.on { opacity: .38; }
+body.fs-mode #ambientBg { display: none; }
 video { width: 100%; aspect-ratio: 16/9; display: block; background: #000; }
 
 /* true fullscreen: the video takes over the whole screen, alone.
@@ -355,6 +385,18 @@ body.fs-mode .play-layout.idle .video-wrap { cursor: none; }
   display: flex; align-items: center; justify-content: center;
 }
 .pb-btn:hover { background: rgba(255, 255, 255, .16); }
+.pb-btn.active { color: var(--accent); }
+/* 画中画按钮归摸鱼模式管 (round 25)：没开摸鱼模式时，控制条里根本
+   没有这个按钮——普通用户看到的是一个干净的播放器。 */
+#pbPip { display: none; }
+body.stealth #pbPip { display: flex; }
+.stealth-fish { vertical-align: -3px; color: var(--accent); }
+/* 开关样式 (round 25 v3)：Si 不要勾选框，要拨动开关。只换外观，
+   input 本体和 change 事件都不动。 */
+input.switch { appearance: none; -webkit-appearance: none; width: 40px; height: 22px; border-radius: 999px; background: var(--border); position: relative; cursor: pointer; vertical-align: middle; transition: background .2s var(--ease); flex: none; margin: 0; }
+input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); transition: left .2s var(--ease); }
+input.switch:checked { background: var(--accent); }
+input.switch:checked::after { left: 21px; }
 .pb-btn svg { width: 22px; height: 22px; display: block; }
 /* 控制条图标只准用边栏同款 .nav-ico 描边写法（svg 挂 nav-ico 类、
    路径只写 d、上色全靠该类的 CSS）。诊断版实测（2026-12-05）：把

@@ -97,7 +97,9 @@ function applySettings() {
   $$('#careLevels button').forEach(b => b.classList.toggle('active', b.dataset.level === lvl));
   const careHint = $('#careLevelHint');
   if (careHint) careHint.textContent = CARE_LEVEL_HINTS[lvl];
+  document.body.classList.toggle('stealth', !!settings.stealthMode);
   syncFrameDark();
+  syncStealth();
 }
 /* 窗口无边框之后（第 14 轮），DWM 手里只剩一件跟外观有关的事：窗口
    边框和任务栏缩略图边的深浅。把软件自己的深/浅选择报给宿主即可，
@@ -107,6 +109,13 @@ function syncFrameDark() {
   try { window.litevSetFrameDark(!!settings.dark); } catch { /* 边框深浅跟不上也没关系 */ }
 }
 window.addEventListener('load', syncFrameDark);
+/* 摸鱼模式 (round 25)：把开关状态报给宿主，宿主据此注册/注销老板键
+   全局热键——跟 syncFrameDark 同一个套路。无绑定时静悄悄跳过。 */
+function syncStealth() {
+  if (typeof window.litevSetStealth !== 'function' || !settings) return;
+  try { window.litevSetStealth(!!settings.stealthMode); } catch { /* 老板键跟不上也没关系 */ }
+}
+window.addEventListener('load', syncStealth);
 async function saveSettings(patch) {
   settings = Object.assign({}, settings, patch);
   applySettings();
@@ -135,6 +144,25 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
   showView(nav);
 }));
 $('#logoHome').addEventListener('click', () => { renderHome(); showView('home'); });
+/* 开发模式解锁 (round 25)：连点 logo 7 次，仿安卓开发模式的套路。
+   解锁前摸鱼模式在设置里根本不存在；解锁是单向的（跟安卓一样，
+   解了就不收回）。点到第 4 次起给倒计时提示，免得用户以为在瞎点。 */
+let logoClicks = 0, logoClickTimer = 0;
+$('#logoHome').addEventListener('click', () => {
+  if (!settings) return;
+  logoClicks++;
+  clearTimeout(logoClickTimer);
+  logoClickTimer = setTimeout(() => { logoClicks = 0; }, 2500);
+  if (logoClicks < 7) {
+    if (!settings.devMode && logoClicks >= 4) toast('再点 ' + (7 - logoClicks) + ' 次启用开发模式');
+    return;
+  }
+  logoClicks = 0;
+  if (settings.devMode) { toast('开发模式已经开着啦，摸鱼模式在设置里'); return; }
+  saveSettings({ devMode: true })
+    .then(() => { toast('开发模式已启用：设置里多了「摸鱼模式」'); renderSettingsPage(); })
+    .catch(() => {});
+});
 
 /* ---------- cards ---------- */
 function makeCard(item, src) {
@@ -945,6 +973,10 @@ function bindWinDrag(el) {
   el.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     if (e.target.closest('button, input, select, textarea, a, form')) return;
+    // logo 不是拖动区：它是连点 7 次解锁开发模式的靶子 (round 25)。
+    // 留在拖动区里，连点会被 detail===2 当成"双击标题栏"触发最大化，
+    // click 也数不上——Si 真机实测到的是窗口放大、解锁无反应。
+    if (e.target.closest('#logoHome')) return;
     if (typeof window.litevWinDrag !== 'function') return;
     if (e.detail === 2) { toggleWinMax(); return; }
     window.litevWinDrag();
@@ -1123,6 +1155,23 @@ video.addEventListener('ended', syncPlayerBar);
 video.addEventListener('click', togglePlay);
 $('#pbPlay').addEventListener('click', togglePlay);
 $('#pbFs').addEventListener('click', toggleFullscreen);
+/* 画中画 (round 24, 问题 2 路线一)：先试浏览器原生 PiP。WebView2 对
+   requestPictureInPicture 的支持没准数，所以失败不装没事发生——
+   playMsg 明说没弹出来，Si 一眼能回报路线一通不通；不通就走路线二
+   自制迷你模式。 */
+$('#pbPip').addEventListener('click', async e => {
+  e.currentTarget.blur();
+  const v = $('#video');
+  try {
+    if (document.pictureInPictureElement) await document.exitPictureInPicture();
+    else if (v.requestPictureInPicture) await v.requestPictureInPicture();
+    else $('#playMsg').textContent = '当前环境不支持画中画';
+  } catch {
+    $('#playMsg').textContent = '画中画没弹出来（可能是不支持，或视频还没加载好）';
+  }
+});
+$('#video').addEventListener('enterpictureinpicture', () => $('#pbPip').classList.add('active'));
+$('#video').addEventListener('leavepictureinpicture', () => $('#pbPip').classList.remove('active'));
 pbSeek.addEventListener('input', () => {
   pbScrubbing = true;
   const d = video.duration;
@@ -1409,6 +1458,48 @@ async function reinitAfterImport() {
   renderSourcesPage();
 }
 
+/* ---------- 播放氛围光 (round 22, 方案 B) ---------- */
+/* 借鉴 Mineradio「播放页舞台化」的思路：每 160ms 把 video 当前帧缩画
+   到一张 48x27 的小 canvas 上，CSS 再把它放大、高斯模糊、垫在视频框
+   身后向四周溢出，成一层随画面变色的柔光。关键取巧：只显示这张
+   canvas、从不读取它的像素——跨域画面会把 canvas 标记为"已污染"，
+   但污染只拦读取，不拦显示，所以绝大多数源都能出光。抽帧反复失败
+   （个别源/浏览器策略）就本会话关掉，绝不影响播放本身。暂停时停在
+   最后一帧，光定格不闪；全屏和离开播放页时光自动收起。 */
+const ambient = { fails: 0, dead: false };
+function ambientTick() {
+  const c = $('#ambientGlow');
+  const bg = $('#ambientBg');
+  if (!c && !bg) return;
+  const v = $('#video');
+  const want = settings && settings.ambientGlow !== false && !ambient.dead
+    && playCtx && !$('#view-play').classList.contains('hidden')
+    && !document.body.classList.contains('fs-mode')
+    && v && v.readyState >= 2 && v.videoWidth > 0;
+  if (!want) {
+    if (c) c.classList.remove('on');
+    if (bg) bg.classList.remove('on');
+    return;
+  }
+  if (!v.paused && !v.ended) {
+    try {
+      if (c) c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      if (bg) bg.getContext('2d').drawImage(v, 0, 0, bg.width, bg.height);
+      ambient.fails = 0;
+    } catch {
+      if (++ambient.fails >= 3) {
+        ambient.dead = true;
+        if (c) c.classList.remove('on');
+        if (bg) bg.classList.remove('on');
+        return;
+      }
+    }
+  }
+  if (c) c.classList.add('on');
+  if (bg) bg.classList.add('on');
+}
+setInterval(ambientTick, 160);
+
 /* ---------- settings page ---------- */
 /* 两类设置，两种生效方式：
    - 即改即生效：主题色、自定义颜色、深浅色、关怀档位——saveSettings
@@ -1472,6 +1563,9 @@ function renderSettingsPage() {
   sw.appendChild(customBtn);
   $('#customColor').value = settings.customColor || '#7c6cf0';
   $('#darkChk').checked = !!settings.dark;
+  $('#ambientChk').checked = settings.ambientGlow !== false;
+  $('#stealthPanel').classList.toggle('hidden', !settings.devMode);
+  $('#stealthChk').checked = !!settings.stealthMode;
   renderHomePicSettings();
   writeSettingsForm(settings);
   if (draft) writeSettingsForm(draft);
@@ -1481,6 +1575,12 @@ $('#customColor').addEventListener('input', e => {
   saveSettings({ themeColor: 'custom', customColor: e.target.value }).catch(() => {});
 });
 $('#darkChk').addEventListener('change', e => saveSettings({ dark: e.target.checked }).catch(() => {}));
+$('#ambientChk').addEventListener('change', e => saveSettings({ ambientGlow: e.target.checked }).catch(() => {}));
+$('#stealthChk').addEventListener('change', e => {
+  // 关摸鱼时若正开着画中画，一并收掉——总闸关了，小窗不许单留。
+  if (!e.target.checked && document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+  saveSettings({ stealthMode: e.target.checked }).catch(() => {});
+});
 $$('#careLevels button').forEach(b => b.addEventListener('click', () => {
   saveSettings({ careLevel: b.dataset.level }).catch(() => {});
 }));

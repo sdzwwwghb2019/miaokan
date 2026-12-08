@@ -57,6 +57,9 @@ type Settings struct {
 	HomeShow    string  `json:"homeShow"`  // 首页展示： "hot" | "custom" | "none" (see normalizeHomeShow)
 	CareMode    bool    `json:"careMode"`  // 关怀模式： larger text, bigger targets, stronger muted contrast
 	CareLevel   string  `json:"careLevel"` // 关怀模式档位： "light" | "medium" | "heavy" (see normalizeCareLevel)
+	AmbientGlow bool    `json:"ambientGlow"` // 播放氛围光 (round 22): soft glow around the video tinted by the current frame; absent key in old configs means ON (see prepareConfig)
+	DevMode     bool    `json:"devMode"`     // 开发模式 (round 25): unlocked by clicking the sidebar logo 7 times; unlocks the 摸鱼模式 panel in settings
+	StealthMode bool    `json:"stealthMode"` // 摸鱼模式 (round 25): shows the PiP button and arms the boss key; default off, meaningless until DevMode is unlocked
 }
 
 // FavItem is a bookmarked video.
@@ -104,6 +107,7 @@ func defaultSettings() Settings {
 		HomeView:    "home",
 		HomeShow:    "hot",
 		CareLevel:   "light",
+		AmbientGlow: true,
 	}
 }
 
@@ -396,12 +400,20 @@ func prepareConfig(cfg *Config, raw []byte) bool {
 	cfg.Settings.CareLevel = normalizeCareLevel(cfg.Settings.CareLevel)
 	var legacy struct {
 		Settings struct {
-			DoubanHot *bool  `json:"doubanHot"`
-			HomeShow  string `json:"homeShow"`
+			DoubanHot   *bool  `json:"doubanHot"`
+			HomeShow    string `json:"homeShow"`
+			AmbientGlow *bool  `json:"ambientGlow"`
 		} `json:"settings"`
 	}
 	_ = json.Unmarshal(raw, &legacy)
 	changed := false
+	// Round 22: ambientGlow defaults ON, but a stored bool cannot tell
+	// "never set" from "explicitly off" — probe the raw key like the
+	// homeShow migration does. Absent = pre-round-22 config = ON.
+	if legacy.Settings.AmbientGlow == nil {
+		cfg.Settings.AmbientGlow = true
+		changed = true
+	}
 	switch legacy.Settings.HomeShow {
 	case "hot", "custom", "none":
 		// Already migrated; keep as stored.
@@ -717,6 +729,7 @@ func (s *Store) UpdateSettings(st Settings) error {
 		}
 	})
 }
+
 
 // ToggleFavorite adds or removes a favorite; returns true if now favorited.
 func (s *Store) ToggleFavorite(item FavItem) (bool, error) {
