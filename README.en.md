@@ -62,7 +62,7 @@ Good to know:
 - Requirements: Windows 10 / 11 with the WebView2 runtime (most PCs already have it via Edge;
   if the app won't open, install "Microsoft Edge WebView2 Runtime" from Microsoft's site).
 - The exe is unsigned, so SmartScreen may stop it the first time — click "More info" → "Run anyway".
-- Your config, favorites and settings live in `%APPDATA%\LiteV\config.json`;
+- Your config, favorites and settings live locally;
   for backups or a new PC, use the "Config backup" export / import in the Source Management page instead of copying files by hand.
 
 ## Source management: the sources are yours
@@ -103,7 +103,7 @@ Most likely the WebView2 runtime is missing. Install "Microsoft Edge WebView2 Ru
 
 **Does it secretly upload my data?**
 No. There is no account system, no statistics and no telemetry. Your config, favorites and watch progress
-live only in your local `%APPDATA%\LiteV` folder. The app only talks to the sources you enabled and the subscriptions you added.
+live only on your own computer. The app only talks to the sources you enabled and the subscriptions you added.
 
 **What about Mac / Android / iPhone?**
 Windows only for now. Mac, Android and iOS are planned (the front end and core can be reused,
