@@ -73,7 +73,7 @@ MeowWatch has **no sources hard-coded into the program**. Everything is managed 
   any subscription can be deleted — including the official default one, no hard feelings.
   The author maintains a single default subscription file (the `vod.json` in this repo);
   an edit on the web plus a subscription refresh on your side is all it takes — **new sources never require a new app release**.
-- **The official default subscription**: 8 sources out of the box (Wujin / Feifan / Baidu Cloud / Hongniu / cxkjg / 360 Resources / iQiyi Collection / Modu).
+- **The official default subscription**: a set of official sources out of the box.
   Delete them, disable them — and bring them back any time with "Restore default subscription".
 - **Per-source switches**: every source a subscription brings in can be enabled / disabled individually.
 - **Add your own sources**: a name plus an endpoint URL (standard Apple-CMS API) is all it takes.
