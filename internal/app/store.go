@@ -52,11 +52,11 @@ type Settings struct {
 	Dark        bool    `json:"dark"`
 	PlayRate    float64 `json:"playRate"`
 	AutoNext    bool    `json:"autoNext"`
-	SkipIntro   int     `json:"skipIntro"` // seconds
-	HomeView    string  `json:"homeView"`  // "home" | "favorites"
-	HomeShow    string  `json:"homeShow"`  // 首页展示： "hot" | "custom" | "none" (see normalizeHomeShow)
-	CareMode    bool    `json:"careMode"`  // 关怀模式： larger text, bigger targets, stronger muted contrast
-	CareLevel   string  `json:"careLevel"` // 关怀模式档位： "light" | "medium" | "heavy" (see normalizeCareLevel)
+	SkipIntro   int     `json:"skipIntro"`   // seconds
+	HomeView    string  `json:"homeView"`    // "home" | "favorites"
+	HomeShow    string  `json:"homeShow"`    // 首页展示： "hot" | "custom" | "none" (see normalizeHomeShow)
+	CareMode    bool    `json:"careMode"`    // 关怀模式： larger text, bigger targets, stronger muted contrast
+	CareLevel   string  `json:"careLevel"`   // 关怀模式档位： "light" | "medium" | "heavy" (see normalizeCareLevel)
 	AmbientGlow bool    `json:"ambientGlow"` // 播放氛围光 (round 22): soft glow around the video tinted by the current frame; absent key in old configs means ON (see prepareConfig)
 	DevMode     bool    `json:"devMode"`     // 开发模式 (round 25): unlocked by clicking the sidebar logo 7 times; unlocks the 摸鱼模式 panel in settings
 	StealthMode bool    `json:"stealthMode"` // 摸鱼模式 (round 25): shows the PiP button and arms the boss key; default off, meaningless until DevMode is unlocked
@@ -414,6 +414,14 @@ func prepareConfig(cfg *Config, raw []byte) bool {
 		cfg.Settings.AmbientGlow = true
 		changed = true
 	}
+	// Round 26: same invariant as UpdateSettings, for configs that
+	// arrive via disk or import — devMode off + stealthMode on is not
+	// a state the app may sit in (the boss key would be armed with no
+	// panel left to turn it off from).
+	if !cfg.Settings.DevMode && cfg.Settings.StealthMode {
+		cfg.Settings.StealthMode = false
+		changed = true
+	}
 	switch legacy.Settings.HomeShow {
 	case "hot", "custom", "none":
 		// Already migrated; keep as stored.
@@ -720,6 +728,12 @@ func (s *Store) HasAnySources() bool {
 func (s *Store) UpdateSettings(st Settings) error {
 	st.CareLevel = normalizeCareLevel(st.CareLevel)
 	st.HomeShow = normalizeHomeShow(st.HomeShow)
+	// Round 26: 摸鱼模式是开发模式的子功能——开发模式关着时摸鱼必须
+	// 跟着关，任何客户端送来的组合都不能例外（关闭开发模式就靠这一条
+	// 把老板键和画中画按钮的总闸落下）。
+	if !st.DevMode {
+		st.StealthMode = false
+	}
 	return s.mutate(func(cfg *Config) {
 		awayFromCustom := cfg.Settings.HomeShow == "custom" && st.HomeShow != "custom"
 		cfg.Settings = st
@@ -729,7 +743,6 @@ func (s *Store) UpdateSettings(st Settings) error {
 		}
 	})
 }
-
 
 // ToggleFavorite adds or removes a favorite; returns true if now favorited.
 func (s *Store) ToggleFavorite(item FavItem) (bool, error) {

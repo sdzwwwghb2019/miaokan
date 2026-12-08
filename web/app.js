@@ -145,8 +145,9 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
 }));
 $('#logoHome').addEventListener('click', () => { renderHome(); showView('home'); });
 /* 开发模式解锁 (round 25)：连点 logo 7 次，仿安卓开发模式的套路。
-   解锁前摸鱼模式在设置里根本不存在；解锁是单向的（跟安卓一样，
-   解了就不收回）。点到第 4 次起给倒计时提示，免得用户以为在瞎点。 */
+   解锁前摸鱼模式在设置里根本不存在。点到第 4 次起给倒计时提示，
+   免得用户以为在瞎点。关闭走设置里摸鱼面板的「关闭开发模式」
+   （round 26 补的：解锁不再是单行道，关掉后连摸鱼一起收起）。 */
 let logoClicks = 0, logoClickTimer = 0;
 $('#logoHome').addEventListener('click', () => {
   if (!settings) return;
@@ -158,7 +159,7 @@ $('#logoHome').addEventListener('click', () => {
     return;
   }
   logoClicks = 0;
-  if (settings.devMode) { toast('开发模式已经开着啦，摸鱼模式在设置里'); return; }
+  if (settings.devMode) { toast('开发模式已经开着啦，关闭在设置 → 摸鱼模式面板里'); return; }
   saveSettings({ devMode: true })
     .then(() => { toast('开发模式已启用：设置里多了「摸鱼模式」'); renderSettingsPage(); })
     .catch(() => {});
@@ -1580,6 +1581,16 @@ $('#stealthChk').addEventListener('change', e => {
   // 关摸鱼时若正开着画中画，一并收掉——总闸关了，小窗不许单留。
   if (!e.target.checked && document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
   saveSettings({ stealthMode: e.target.checked }).catch(() => {});
+});
+/* 关闭开发模式 (round 26)：连摸鱼一起关——saveSettings 的
+   applySettings 会摘掉 body.stealth（画中画按钮消失）并 syncStealth
+   注销老板键，后端也强制 devMode 关 ⇒ stealthMode 关。面板随
+   renderSettingsPage 隐藏，跟从没解锁过一样。 */
+$('#devModeOffBtn').addEventListener('click', () => {
+  if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+  saveSettings({ devMode: false, stealthMode: false })
+    .then(() => { renderSettingsPage(); toast('开发模式已关闭，摸鱼模式也一起收起来了'); })
+    .catch(() => {});
 });
 $$('#careLevels button').forEach(b => b.addEventListener('click', () => {
   saveSettings({ careLevel: b.dataset.level }).catch(() => {});
