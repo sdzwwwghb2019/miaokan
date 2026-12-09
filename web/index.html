@@ -49,10 +49,6 @@
       <h2>热门推荐 <small>豆瓣热门 · 点开就搜</small></h2>
       <div id="hotGrid" class="grid"></div>
     </div>
-    <div id="picsBlock" class="hidden">
-      <div id="picsBanner" class="pics-banner"></div>
-      <div id="picsDots" class="pics-dots"></div>
-    </div>
   </section>
 
   <!-- 搜索结果 -->
@@ -213,22 +209,16 @@
       <label class="fld">首页展示
         <select id="setHomeShow">
           <option value="hot">热门推荐</option>
-          <option value="custom">自定义图片</option>
           <option value="none">不展示</option>
         </select>
       </label>
-      <p class="hint" style="margin-top:4px">切到其他展示方式，会把上传的图片都清掉哦</p>
-      <div id="homePicBox" style="margin-top:10px">
-        <div class="inline-form" style="align-items:center">
-          <span>我的图片 <span id="homePicCount" class="hint">0/6</span></span>
-          <button type="button" id="homePicAddBtn" class="mini-btn">上传图片</button>
-          <input type="file" id="homePicFile" accept="image/jpeg,image/png,image/gif" multiple hidden>
-        </div>
-        <p class="hint" style="margin-top:4px">横图效果最好，存的时候会自动裁成统一的宽幅，太高的图会取中间一条</p>
-        <div id="homePicList" class="pic-thumbs"></div>
-        <div id="homePicMsg" class="hint"></div>
-      </div>
       <div id="settingsMsg" class="hint"></div>
+    </div>
+    <div class="panel">
+      <h3>软件更新</h3>
+      <p class="hint" id="setVersion">当前版本 …</p>
+      <label class="chk" style="display:block;margin:8px 0"><input type="checkbox" id="autoUpdateChk" class="switch"> 自动检查更新 <span class="hint">打开软件时悄悄看一眼，有新版才出声</span></label>
+      <div class="btn-row"><button type="button" id="checkUpdateBtn">检查更新</button></div>
     </div>
     <div class="panel about-panel">
       <img class="about-cat" src="catlogo.png" alt="喵看 logo">
@@ -236,6 +226,7 @@
         <div class="about-name">喵<span>看</span></div>
         <p class="hint">MeowWatch · 一只爱看剧的猫</p>
       </div>
+      <button id="officialSiteBtn" class="mini-btn" type="button" style="margin-left:auto">官方网站</button>
     </div>
     <div class="settings-actions">
       <span class="hint" id="applySettingsHint"></span>
@@ -264,6 +255,27 @@
     <div class="btn-row">
       <button id="importCancel">再想想</button>
       <button id="importConfirm">确定导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- 更新提示弹窗 -->
+<div id="updateModal" class="modal hidden">
+  <div class="modal-card">
+    <h3 id="updTitle" style="margin-top:0">发现新版本</h3>
+    <p class="hint" id="updMeta" style="margin-top:-6px"></p>
+    <p class="modal-text" id="updNotes" style="white-space:pre-line"></p>
+    <div id="updSources" style="margin:10px 0"></div>
+    <div id="updProgress" class="hidden">
+      <div class="upd-bar-track"><div id="updBar" class="upd-bar"></div></div>
+      <p class="hint" id="updProgText"></p>
+    </div>
+    <p class="hint" id="updError" style="color:#e5484d"></p>
+    <label class="chk" style="display:block;margin:10px 0"><input type="checkbox" id="updNoAuto"> 不再自动检查</label>
+    <div class="btn-row">
+      <button type="button" id="updLater">稍后</button>
+      <button type="button" id="updCancel" class="hidden">取消下载</button>
+      <button type="button" id="updNow">立即更新</button>
     </div>
   </div>
 </div>

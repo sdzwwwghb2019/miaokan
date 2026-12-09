@@ -34,10 +34,10 @@ Repository: https://github.com/sdzwwwghb2019/miaokan
   one click jumps to a healthy line, **same episode, playback position carried over**, no need to go back and re-pick.
 - **A proper player**: resume where you left off, auto-play the next episode, playback speed,
   a configurable skip-intro, and true full screen (fills the whole monitor, not just the window).
-- **Your home page, three ways**: Hot picks (Douban-style hot list, at most 10 titles across movies + series, click to search) /
-  your own photos (upload 1–6 images and let them slowly rotate on the home page) / nothing at all — plus "Continue watching".
+- **Your home page, two ways**: Hot picks (Douban-style hot list, at most 10 titles across movies + series, click to search) /
+  nothing at all — plus "Continue watching".
 - **Favorites**: keep what you like, all stored locally. No account, ever.
-- **Config backup**: sources, favorites, settings and home photos export to a single zip in one click;
+- **Config backup**: sources, favorites and settings export to a single zip in one click;
   import it on a new PC and everything is back. Before importing, your current config is auto-saved aside first, just in case.
 - **Theming**: 8 preset color schemes plus a custom color, in both dark and light.
   Switching a theme re-skins the whole window — background, panels and inputs are all derived from the accent color.

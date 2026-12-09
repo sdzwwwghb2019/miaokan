@@ -28,6 +28,10 @@ type Server struct {
 	hotItems []HotItem
 	hotDone  bool
 	hotFail  time.Time
+
+	// Online update state (round 27): manifest cache + download
+	// progress, driven through the /api/update endpoints.
+	upd *updater
 }
 
 func NewServer(store *Store, assets fs.FS) *Server {
@@ -37,6 +41,7 @@ func NewServer(store *Store, assets fs.FS) *Server {
 		proxy:  NewProxyHandler(),
 		probe:  NewProbeHandler(),
 		assets: assets,
+		upd:    &updater{phase: "idle"},
 	}
 }
 
@@ -77,10 +82,11 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	mux.HandleFunc("POST /api/settings", s.handleUpdateSettings)
-	mux.HandleFunc("GET /api/homepics", s.handleGetHomePics)
-	mux.HandleFunc("POST /api/homepics", s.handleUploadHomePic)
-	mux.HandleFunc("POST /api/homepics/remove", s.handleRemoveHomePic)
-	mux.HandleFunc("GET /homepics/{name}", s.handleHomePicFile)
+	mux.HandleFunc("GET /api/update/check", s.handleUpdateCheck)
+	mux.HandleFunc("GET /api/update/status", s.handleUpdateStatus)
+	mux.HandleFunc("POST /api/update/start", s.handleUpdateStart)
+	mux.HandleFunc("POST /api/update/cancel", s.handleUpdateCancel)
+	mux.HandleFunc("POST /api/update/apply", s.handleUpdateApply)
 	mux.HandleFunc("GET /api/favorites", s.handleGetFavorites)
 	mux.HandleFunc("POST /api/favorites/toggle", s.handleToggleFavorite)
 

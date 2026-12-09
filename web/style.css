@@ -231,37 +231,6 @@ main {
 .card .name { margin-top: var(--s2); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .empty { color: var(--muted); padding: var(--s4) 0; grid-column: 1 / -1; }
-/* custom home pictures: a calm full-width banner in the hot slot */
-.pics-banner {
-  position: relative; aspect-ratio: 21/9; width: 100%;
-  border-radius: var(--r-m); overflow: hidden; background: var(--bg2);
-  border: 1px solid var(--border);
-}
-.pics-banner img {
-  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
-  opacity: 0; transition: opacity 1.2s var(--ease);
-}
-.pics-banner img.active { opacity: 1; }
-.pics-empty {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  color: var(--muted); padding: var(--s3); text-align: center;
-}
-.pics-dots { display: flex; gap: 6px; justify-content: center; margin-top: var(--s2); }
-.pics-dots:empty { margin-top: 0; }
-.pics-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); transition: background .3s var(--ease); }
-.pics-dot.active { background: var(--accent); }
-/* settings: home-picture thumbnails */
-.pic-thumbs { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
-.pic-thumb { position: relative; width: 128px; }
-.pic-thumb img {
-  width: 128px; height: 84px; object-fit: cover; display: block;
-  border-radius: var(--r-s, 8px); border: 1px solid var(--border); background: var(--bg2);
-}
-.pic-thumb .pic-del {
-  position: absolute; right: 4px; bottom: 4px; padding: 2px 10px; font-size: 12px;
-  background: rgba(0,0,0,.65); color: #fff; border: none; border-radius: 999px;
-}
-.pic-thumb .pic-del:hover { background: rgba(0,0,0,.85); filter: none; }
 .src-group-title { margin: var(--s4) 0 var(--s2); font-size: 15px; font-weight: 600; }
 .src-group-title .badge { color: var(--muted); font-size: 12px; font-weight: 400; }
 .err-note { color: #e08a8a; font-size: 12px; margin: var(--s1) 0 var(--s2); }
@@ -386,10 +355,11 @@ body.fs-mode .play-layout.idle .video-wrap { cursor: none; }
 }
 .pb-btn:hover { background: rgba(255, 255, 255, .16); }
 .pb-btn.active { color: var(--accent); }
-/* 画中画按钮归摸鱼模式管 (round 25)：没开摸鱼模式时，控制条里根本
-   没有这个按钮——普通用户看到的是一个干净的播放器。 */
-#pbPip { display: none; }
-body.stealth #pbPip { display: flex; }
+/* 画中画按钮是播放器的常规功能，常驻控制条（2026-12-08 修复）：
+   round 25 曾把它归摸鱼模式管、没开摸鱼就不显示，Si 实测发现
+   「画中画没了」——它跟老板键是两回事，现已解绑，任何时候都能用。
+   只有老板键藏窗口时仍会先收掉画中画（不然小窗会暴露行踪）。 */
+#pbPip { display: flex; }
 .stealth-fish { vertical-align: -3px; color: var(--accent); }
 /* 开关样式 (round 25 v3)：Si 不要勾选框，要拨动开关。只换外观，
    input 本体和 change 事件都不动。 */
@@ -479,8 +449,10 @@ html.care .about-cat { width: 108px; height: 108px; border-radius: 18px; }
 .seg button:hover { color: var(--text); filter: none; }
 .seg button.active { background: var(--accent-fill); color: #fff; font-weight: 600; }
 /* 设置页底部的应用条：吸底常驻，改动攒着没生效时按钮亮起来提醒 */
+/* 「应用并生效」条：原先是 sticky 悬停在视口底部，滚动时一直跟着
+   飘、还会盖住下面的按钮（检查更新就被它压过，Si 2026-12-08 实测
+   指出）。改回普通流内块，老老实实待在设置页最底部，不跟随滚动。 */
 .settings-actions {
-  position: sticky; bottom: 12px; z-index: 5;
   display: flex; align-items: center; justify-content: flex-end; gap: var(--s2);
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-m);
   padding: var(--s2) var(--s3); margin: var(--s3) 0; box-shadow: var(--shadow-card);
@@ -502,6 +474,8 @@ html.care .about-cat { width: 108px; height: 108px; border-radius: 18px; }
   animation: viewIn .18s var(--ease);
 }
 .modal-text { line-height: 1.8; margin: 0 0 var(--s3); }
+.upd-bar-track { height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; margin: 10px 0 6px; }
+.upd-bar { height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .3s; }
 #resetCancel { background: var(--input-bg); color: var(--text); border-color: var(--border); font-weight: 500; }
 #resetCancel:hover { border-color: var(--muted); filter: none; }
 .toast {

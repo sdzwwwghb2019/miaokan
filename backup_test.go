@@ -79,14 +79,14 @@ func TestConfigBackupFrontend(t *testing.T) {
 		}
 	}
 	// The re-init path re-runs the normal data pulls (settings, store
-	// cache, home pictures), not some backup-only shortcut.
+	// cache), not some backup-only shortcut.
 	reAt := strings.Index(jsText, "async function reinitAfterImport()")
 	if reAt < 0 {
 		t.Fatal("reinitAfterImport not found")
 	}
 	for _, want := range []string{
 		"api('/api/settings')", "applySettings()",
-		"refreshStoreCache()", "loadHomePics()", "renderSourcesPage()",
+		"refreshStoreCache()", "renderSourcesPage()",
 	} {
 		if !strings.Contains(jsText[reAt:], want) {
 			t.Errorf("reinitAfterImport should run %q", want)

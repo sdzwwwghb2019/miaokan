@@ -54,12 +54,13 @@ type Settings struct {
 	AutoNext    bool    `json:"autoNext"`
 	SkipIntro   int     `json:"skipIntro"`   // seconds
 	HomeView    string  `json:"homeView"`    // "home" | "favorites"
-	HomeShow    string  `json:"homeShow"`    // 首页展示： "hot" | "custom" | "none" (see normalizeHomeShow)
+	HomeShow    string  `json:"homeShow"`    // 首页展示： "hot" | "none" (see normalizeHomeShow; "custom" 图片模式已于 2026-12-08 下线，读到一律归 hot)
 	CareMode    bool    `json:"careMode"`    // 关怀模式： larger text, bigger targets, stronger muted contrast
 	CareLevel   string  `json:"careLevel"`   // 关怀模式档位： "light" | "medium" | "heavy" (see normalizeCareLevel)
 	AmbientGlow bool    `json:"ambientGlow"` // 播放氛围光 (round 22): soft glow around the video tinted by the current frame; absent key in old configs means ON (see prepareConfig)
 	DevMode     bool    `json:"devMode"`     // 开发模式 (round 25): unlocked by clicking the sidebar logo 7 times; unlocks the 摸鱼模式 panel in settings
 	StealthMode bool    `json:"stealthMode"` // 摸鱼模式 (round 25): shows the PiP button and arms the boss key; default off, meaningless until DevMode is unlocked
+	AutoUpdate  bool    `json:"autoUpdate"`  // 自动检查更新 (round 27): silently check version.json on startup; absent key in old configs means ON (see prepareConfig)
 }
 
 // FavItem is a bookmarked video.
@@ -80,10 +81,8 @@ type Config struct {
 	Sources       []Source       `json:"sources"`
 	Settings      Settings       `json:"settings"`
 	Favorites     []FavItem      `json:"favorites"`
-	// HomePics holds the file NAMES (never contents, never base64) of
-	// the user's custom home-page images; the files themselves live in
-	// the homepics/ subdir of the config dir. See homepics.go.
-	HomePics []string `json:"homePics"`
+	// 注：老配置里的 homePics 键（首页自定义图片，已下线）解码时被
+	// 忽略，下一次保存时自然消失；图片目录在 OpenStore 里清掉。
 }
 
 // currentSeedVersion tracks the built-in seed layout. Version 1 (the
@@ -108,6 +107,7 @@ func defaultSettings() Settings {
 		HomeShow:    "hot",
 		CareLevel:   "light",
 		AmbientGlow: true,
+		AutoUpdate:  true,
 	}
 }
 
@@ -125,25 +125,37 @@ func normalizeCareLevel(v string) string {
 	return "light"
 }
 
-// normalizeHomeShow maps any stored homeShow onto one of the three
+// normalizeHomeShow maps any stored homeShow onto one of the two
 // home-display modes; anything unknown reads as "hot" (the historic
-// default: Douban hot recommendations on the home page).
+// default: Douban hot recommendations on the home page). The third
+// mode, "custom" (user-uploaded pictures), was removed on
+// 2026-12-08 — a stored "custom" lands here and becomes "hot".
 func normalizeHomeShow(v string) string {
 	switch v {
-	case "hot", "custom", "none":
+	case "hot", "none":
 		return v
 	}
 	return "hot"
 }
 
 // migrateHomeShow upgrades a pre-round-11 config: the old boolean
-// doubanHot setting becomes the three-way homeShow. doubanHot is the
+// doubanHot setting becomes the two-way homeShow. doubanHot is the
 // raw pointer decoded from the config file (nil = the key was absent,
 // which also means "hot": the checkbox defaulted to checked). A config
-// that already carries a valid homeShow keeps it untouched.
+// that already carries a valid homeShow keeps it untouched; a stored
+// "custom" (the removed picture mode) also lands in the derivation
+// below and, doubanHot being long gone from such configs, becomes
+// "hot".
 func migrateHomeShow(cfg *Config, doubanHot *bool) {
+	if cfg.Settings.HomeShow == "custom" {
+		// The picture mode was removed (2026-12-08); its users land
+		// on the default showcase — homeShow is the newer key, so it
+		// wins over whatever the legacy bool in the file still says.
+		cfg.Settings.HomeShow = "hot"
+		return
+	}
 	switch cfg.Settings.HomeShow {
-	case "hot", "custom", "none":
+	case "hot", "none":
 		return
 	}
 	if doubanHot != nil && !*doubanHot {
@@ -300,7 +312,6 @@ func seededConfig() *Config {
 		Sources:       seedVODSources(),
 		Settings:      defaultSettings(),
 		Favorites:     []FavItem{},
-		HomePics:      []string{},
 	}
 	return cfg
 }
@@ -322,16 +333,13 @@ func (c *Config) normalizeLists() {
 	if c.Favorites == nil {
 		c.Favorites = []FavItem{}
 	}
-	if c.HomePics == nil {
-		c.HomePics = []string{}
-	}
 }
 
 // Store owns the config file. All access is mutex-guarded; mutations are
 // persisted immediately.
 type Store struct {
 	mu   sync.Mutex
-	dir  string // config dir (holds config.json and the homepics/ subdir)
+	dir  string // config dir (holds config.json)
 	path string
 	cfg  *Config
 }
@@ -372,21 +380,30 @@ func OpenStore() (*Store, error) {
 	}
 	dirty := prepareConfig(cfg, data)
 	s.cfg = cfg
-	// Reconcile the custom home pictures with the files on disk:
-	// entries whose file vanished are dropped, orphan files deleted.
-	if s.pruneHomePicsLocked() {
-		dirty = true
-	}
+	// 首页自定义图片功能已下线（2026-12-08，Si 定：没啥用）：老版本
+	// 留下的图片目录（及导入中转残留）升级后顺手清掉，不留残留。
+	// 配置里的 homePics 键解码时已被忽略、homeShow=custom 在
+	// prepareConfig 里归一化为 hot，下一次保存时一并消失。
+	removeStaleHomePicsDirs(dir)
 	if dirty {
 		return s, s.saveLocked()
 	}
 	return s, nil
 }
 
+// removeStaleHomePicsDirs deletes the leftover picture directories
+// of the removed custom-home-pictures feature (best effort): the
+// pictures themselves plus the import staging/parking dirs.
+func removeStaleHomePicsDirs(dir string) {
+	for _, name := range []string{"homepics", "homepics.importing", "homepics.before-import"} {
+		_ = os.RemoveAll(filepath.Join(dir, name))
+	}
+}
+
 // prepareConfig runs the in-memory half of the startup load pipeline
 // on a freshly decoded config: list normalization, settings
 // normalization, the round-11 homeShow migration (doubanHot bool →
-// three-way) and the seed migrations in version order. raw is the
+// two-way) and the seed migrations in version order. raw is the
 // file the config was decoded from — the homeShow migration probes it
 // for the legacy key, because "absent" and "false" must not be
 // confused (absent = the old default, which was ON). It reports
@@ -403,6 +420,7 @@ func prepareConfig(cfg *Config, raw []byte) bool {
 			DoubanHot   *bool  `json:"doubanHot"`
 			HomeShow    string `json:"homeShow"`
 			AmbientGlow *bool  `json:"ambientGlow"`
+			AutoUpdate  *bool  `json:"autoUpdate"`
 		} `json:"settings"`
 	}
 	_ = json.Unmarshal(raw, &legacy)
@@ -414,6 +432,13 @@ func prepareConfig(cfg *Config, raw []byte) bool {
 		cfg.Settings.AmbientGlow = true
 		changed = true
 	}
+	// Round 27: autoUpdate defaults ON, same absent-key probe as
+	// ambientGlow — an old config that never heard of the switch means
+	// "user never turned it off", not "off".
+	if legacy.Settings.AutoUpdate == nil {
+		cfg.Settings.AutoUpdate = true
+		changed = true
+	}
 	// Round 26: same invariant as UpdateSettings, for configs that
 	// arrive via disk or import — devMode off + stealthMode on is not
 	// a state the app may sit in (the boss key would be armed with no
@@ -423,7 +448,7 @@ func prepareConfig(cfg *Config, raw []byte) bool {
 		changed = true
 	}
 	switch legacy.Settings.HomeShow {
-	case "hot", "custom", "none":
+	case "hot", "none":
 		// Already migrated; keep as stored.
 	default:
 		migrateHomeShow(cfg, legacy.Settings.DoubanHot)
@@ -468,7 +493,6 @@ func (s *Store) Snapshot() Config {
 	out.Subscriptions = cloneSlice(s.cfg.Subscriptions)
 	out.Sources = cloneSlice(s.cfg.Sources)
 	out.Favorites = cloneSlice(s.cfg.Favorites)
-	out.HomePics = cloneSlice(s.cfg.HomePics)
 	return out
 }
 
@@ -720,11 +744,7 @@ func (s *Store) HasAnySources() bool {
 	return len(s.cfg.Subscriptions) > 0 || len(s.cfg.Sources) > 0
 }
 
-// UpdateSettings replaces the settings block. Round 11 rule (Si's
-// explicit call): if the home-display mode moves AWAY from "custom",
-// every uploaded home picture is wiped — files and list — as part of
-// this very update. No confirmation, no leftovers; the settings page
-// carries a standing warning line about it.
+// UpdateSettings replaces the settings block.
 func (s *Store) UpdateSettings(st Settings) error {
 	st.CareLevel = normalizeCareLevel(st.CareLevel)
 	st.HomeShow = normalizeHomeShow(st.HomeShow)
@@ -735,12 +755,7 @@ func (s *Store) UpdateSettings(st Settings) error {
 		st.StealthMode = false
 	}
 	return s.mutate(func(cfg *Config) {
-		awayFromCustom := cfg.Settings.HomeShow == "custom" && st.HomeShow != "custom"
 		cfg.Settings = st
-		if awayFromCustom {
-			s.deleteHomePicFilesLocked(cfg.HomePics)
-			cfg.HomePics = []string{}
-		}
 	})
 }
 

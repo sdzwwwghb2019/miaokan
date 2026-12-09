@@ -32,8 +32,9 @@ func TestBranding(t *testing.T) {
 		!strings.Contains(htmlText, "一只爱看剧的猫") {
 		t.Error("settings page should carry the about block with the cat and its tagline")
 	}
-	if !strings.Contains(htmlText, "横图效果最好") {
-		t.Error("home-picture upload should hint that uploads are center-cropped to the banner width")
+	if strings.Contains(htmlText, "homePicBox") ||
+		strings.Contains(htmlText, `<option value="custom">`) {
+		t.Error("the custom home-pictures feature was removed (2026-12-08) — its upload UI should be gone from the settings page")
 	}
 
 	css, err := os.ReadFile("web/style.css")
@@ -44,12 +45,8 @@ func TestBranding(t *testing.T) {
 	if !strings.Contains(cssText, ".logo-cat") || !strings.Contains(cssText, ".about-cat") {
 		t.Error("style.css should style the cat tiles (.logo-cat / .about-cat)")
 	}
-	if !strings.Contains(cssText, "aspect-ratio: 21/9") ||
-		!strings.Contains(cssText, "object-fit: cover") {
-		t.Error("pics banner should keep its fixed 21/9 frame with cover fit")
-	}
-	if strings.Contains(cssText, "max-height: 380px") {
-		t.Error("pics banner max-height cap breaks the exact 21:9 frame — it should stay removed")
+	if strings.Contains(cssText, ".pics-banner") || strings.Contains(cssText, ".pic-thumb") {
+		t.Error("style.css should not carry the removed home-pictures styles (.pics-banner / .pic-thumb)")
 	}
 
 	if _, err := os.Stat("web/catlogo.png"); err != nil {

@@ -14,10 +14,11 @@ import (
 )
 
 // Round 15: 配置导入/导出. Export packs the live config into a zip
-// (config.json + backup-info.json + homepics files); import validates
-// strictly, parks the current config in
-// config.backup-before-import.json, swaps the pictures wholesale and
-// runs the imported config through the same load pipeline as startup.
+// (config.json + backup-info.json); import validates strictly,
+// parks the current config in config.backup-before-import.json and
+// runs the imported config through the same load pipeline as
+// startup. (Backups from before 2026-12-08 may also carry homepics
+// files — the feature is gone and the entries are ignored.)
 
 func openStoreIn(t *testing.T, xdg string) *Store {
 	t.Helper()
@@ -52,7 +53,7 @@ func zipEntries(t *testing.T, data []byte) map[string][]byte {
 }
 
 // Export → wipe (a fresh store elsewhere) → import: the imported
-// state must equal the exported state, image file included.
+// state must equal the exported state.
 func TestBackupRoundTrip(t *testing.T) {
 	a := openStoreIn(t, t.TempDir())
 	if err := a.AddCustomSourceChecked("我的源", "https://me.example.com/api.php/provide/vod/", "vod"); err != nil {
@@ -66,16 +67,8 @@ func TestBackupRoundTrip(t *testing.T) {
 	}
 	st := a.Snapshot().Settings
 	st.ThemeColor = "rose"
-	st.HomeShow = "custom"
+	st.HomeShow = "none"
 	if err := a.UpdateSettings(st); err != nil {
-		t.Fatal(err)
-	}
-	picName, err := a.AddHomePic(smallPNG(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	picBytes, err := os.ReadFile(a.HomePicPath(picName))
-	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,9 +90,6 @@ func TestBackupRoundTrip(t *testing.T) {
 	if len(entries["config.json"]) == 0 {
 		t.Error("zip should carry config.json")
 	}
-	if got := entries["homepics/"+picName]; !bytes.Equal(got, picBytes) {
-		t.Error("zip should carry the home picture byte-for-byte")
-	}
 
 	b := openStoreIn(t, t.TempDir())
 	if err := b.ImportBackup(zipData); err != nil {
@@ -115,13 +105,6 @@ func TestBackupRoundTrip(t *testing.T) {
 	}
 	if !bytes.Equal(ja, jb) {
 		t.Errorf("state after round trip differs:\nexported: %s\nimported: %s", ja, jb)
-	}
-	gotPic, err := os.ReadFile(b.HomePicPath(picName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(gotPic, picBytes) {
-		t.Error("imported picture file differs from the exported one")
 	}
 }
 
@@ -187,20 +170,11 @@ func TestImportBackupRefusesGarbage(t *testing.T) {
 	}
 }
 
-// A bare config.json imports too; it brings no pictures, so the old
-// ones are wiped and the list pruned — and the config that was live
+// A bare config.json imports too — and the config that was live
 // before the import is parked in the pre-import backup file.
 func TestImportBareJSONAndPreImportBackup(t *testing.T) {
 	a := openStoreIn(t, t.TempDir())
 	if err := a.AddCustomSourceChecked("旧源X", "https://old.example.com/api.php/provide/vod/", "vod"); err != nil {
-		t.Fatal(err)
-	}
-	st := a.Snapshot().Settings
-	st.HomeShow = "custom"
-	if err := a.UpdateSettings(st); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.AddHomePic(smallPNG(t)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,7 +186,6 @@ func TestImportBareJSONAndPreImportBackup(t *testing.T) {
 		},
 		Settings:  defaultSettings(),
 		Favorites: []FavItem{},
-		HomePics:  []string{"hp-ghost.jpg"}, // names a file the bare import cannot bring
 	}
 	raw, err := json.Marshal(incoming)
 	if err != nil {
@@ -222,18 +195,11 @@ func TestImportBareJSONAndPreImportBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap := a.Snapshot()
 	if _, ok := a.FindSource("https://new.example.com/api.php/provide/vod/"); !ok {
 		t.Error("imported source 新源Y missing")
 	}
 	if _, ok := a.FindSource("https://old.example.com/api.php/provide/vod/"); ok {
 		t.Error("pre-import source 旧源X should be gone")
-	}
-	if len(snap.HomePics) != 0 {
-		t.Errorf("bare-json import should leave the picture list empty, got %v", snap.HomePics)
-	}
-	if entries, err := os.ReadDir(a.homePicsDir()); err == nil && len(entries) > 0 {
-		t.Errorf("bare-json import should leave no picture files, found %d", len(entries))
 	}
 
 	parked, err := os.ReadFile(filepath.Join(a.dir, preImportBackupName))
@@ -326,5 +292,41 @@ func TestBackupEndpoints(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Errorf("POST exported zip back = %d (%s), want 200 ok", rec.Code, rec.Body.String())
+	}
+}
+
+// If persisting the imported config fails, the import rolls back:
+// the config that was live before it is still the live one
+// afterwards.
+func TestImportBackupFailureRollsBack(t *testing.T) {
+	a := openStoreIn(t, t.TempDir())
+	if err := a.AddCustomSourceChecked("旧源X", "https://old.example.com/api.php/provide/vod/", "vod"); err != nil {
+		t.Fatal(err)
+	}
+	b := openStoreIn(t, t.TempDir())
+	if err := b.AddCustomSourceChecked("新源Y", "https://new.example.com/api.php/provide/vod/", "vod"); err != nil {
+		t.Fatal(err)
+	}
+	zipData, _, err := b.ExportBackup()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Sabotage the persist step: config.json becomes a directory, so
+	// saveLocked cannot replace it and the import must roll back.
+	if err := os.Remove(a.path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(a.path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ImportBackup(zipData); err == nil {
+		t.Fatal("import should fail when the config cannot be persisted")
+	}
+	if _, ok := a.FindSource("https://old.example.com/api.php/provide/vod/"); !ok {
+		t.Error("failed import should leave the old config live （旧源X）")
+	}
+	if _, ok := a.FindSource("https://new.example.com/api.php/provide/vod/"); ok {
+		t.Error("failed import should not leave the new config live （新源Y）")
 	}
 }

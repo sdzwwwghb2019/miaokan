@@ -24,6 +24,19 @@ var webFS embed.FS
 func main() {
 	log.SetPrefix("[litv] ")
 
+	// Single instance (v1.0.5, replacing multi-open): a second launch
+	// asks the running instance to bring its window forward and exits.
+	// Multi-open let two processes overwrite the same config file and
+	// race the updater's exe swap. An update successor passes
+	// app.RelaunchArg and waits for the old process to release the
+	// claim instead of deferring to it.
+	if !claimInstance() {
+		return
+	}
+
+	// Remove the previous version's exe left behind by an update swap.
+	app.CleanupStaleUpdate()
+
 	store, err := app.OpenStore()
 	if err != nil {
 		log.Fatalf("打开配置失败: %v", err)

@@ -21,10 +21,104 @@ import (
 	"litv/internal/app"
 )
 
+// webViewDataPath pins the WebView2 profile (browser cache, cookies,
+// and the localStorage that backs 继续观看/续播) to the OS cache area,
+// %LOCALAPPDATA%\LiteV\WebView2. The library default instead drops a
+// folder named after the exe straight into %APPDATA% — browser cache
+// sitting in the config area, plus a brand-new folder for every
+// renamed exe. The config dir (%APPDATA%\LiteV) holds user data only.
+//
+// A profile left at the legacy default location is moved over on
+// first run, so existing users keep their localStorage. If the move
+// fails (profile locked by another instance, cross-volume error),
+// the legacy path is used for this launch and the move is retried
+// next time — the profile is never abandoned mid-flight.
+func webViewDataPath() string {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil || cacheDir == "" {
+		return "" // library default; better than not opening at all
+	}
+	newPath := filepath.Join(cacheDir, "LiteV", "WebView2")
+	if _, err := os.Stat(newPath); err == nil {
+		return newPath
+	}
+	legacy := legacyWebViewProfilePath()
+	if legacy == "" {
+		return newPath
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		return newPath
+	}
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		return legacy
+	}
+	if err := os.Rename(legacy, newPath); err == nil {
+		return newPath
+	}
+	// Rename failed: copy via a staging sibling, then swap in.
+	staging := newPath + ".migrating"
+	_ = os.RemoveAll(staging)
+	if err := copyDirTree(legacy, staging); err != nil {
+		_ = os.RemoveAll(staging)
+		return legacy
+	}
+	if err := os.Rename(staging, newPath); err != nil {
+		_ = os.RemoveAll(staging)
+		return legacy
+	}
+	_ = os.RemoveAll(legacy)
+	return newPath
+}
+
+// legacyWebViewProfilePath is where go-webview2 puts the profile when
+// no DataPath is given: %APPDATA%\<exe file name>.
+func legacyWebViewProfilePath() string {
+	appData := os.Getenv("AppData")
+	if appData == "" {
+		return ""
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(appData, filepath.Base(exe))
+}
+
+func copyDirTree(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, in)
+		_ = out.Close()
+		return err
+	})
+}
+
 // runApp opens the WebView2 window. When the user closes it, Run returns
 // and main exits — the whole process (server included) goes away with it.
 func runApp(url string) {
-	w := webview2.New(false)
+	w := webview2.NewWithOptions(webview2.WebViewOptions{Debug: false, DataPath: webViewDataPath()})
 	if w == nil {
 		// WebView2 runtime missing: say so in plain language before
 		// exiting — a silent exit reads as "the app is broken".
@@ -52,6 +146,10 @@ func runApp(url string) {
 	// bindings. If subclassing fails, the window simply keeps its
 	// native frame — nothing here may break startup.
 	installFrameless(hwnd, fs)
+	// Single instance: if the user launches the app again, the new
+	// process signals us (see instance_windows.go) and exits; this
+	// watcher surfaces our window, including from a boss-key hide.
+	go watchInstanceShow(hwnd)
 	_ = w.Bind("litevWinMinimize", func() {
 		procShowWindow.Call(hwnd, swMinimize)
 	})
@@ -70,6 +168,13 @@ func runApp(url string) {
 		// The normal exit path: WM_CLOSE → the library destroys the
 		// window → Run returns → the process (server included) exits.
 		w.Destroy()
+	})
+	// 官方网站按钮（设置页关于块）：地址写死在宿主侧，页面只能触发
+	// 不能改目标；用系统默认浏览器打开，不在 WebView 里跳转。
+	_ = w.Bind("litevOpenOfficialSite", func() {
+		openPtr, _ := syscall.UTF16PtrFromString("open")
+		urlPtr, _ := syscall.UTF16PtrFromString("https://github.com/sdzwwwghb2019/miaokan")
+		procShellExecute.Call(0, uintptr(unsafe.Pointer(openPtr)), uintptr(unsafe.Pointer(urlPtr)), 0, 0, swShow)
 	})
 	_ = w.Bind("litevWinDrag", func() {
 		// Hand the drag to the OS exactly as if the user had grabbed
@@ -176,13 +281,9 @@ func toggleBossKey() {
 		// 拉到最前，光 ShowWindow 不够：窗口藏起来之后焦点早被别的
 		// 程序拿走了，恢复出来的窗口可能静静躺在别人身后，看着就像
 		// "按了没反应"（Si v2 实测：第一次能藏，后面按了没动静——
-		// 其实窗口在别的窗口背后反复藏/现）。短暂置顶再撤掉是这类
-		// 老板键软件的标准做法：窗口冒到最前，但不长期霸占置顶。
-		procSetWindowPos.Call(bossKey.hwnd, uintptr(hwndTopmost), 0, 0, 0, 0,
-			swpNoMove|swpNoSize|swpShowWindow)
-		procSetWindowPos.Call(bossKey.hwnd, uintptr(hwndNoTopmost), 0, 0, 0, 0,
-			swpNoMove|swpNoSize|swpShowWindow)
-		procSetForeground.Call(bossKey.hwnd)
+		// 其实窗口在别的窗口背后反复藏/现）。bringWindowToFront 用
+		// 线程贴附让 SetForegroundWindow 生效，不用置顶脉冲（会闪）。
+		bringWindowToFront(bossKey.hwnd)
 		bossKey.hidden.Store(false)
 		return
 	}
@@ -203,6 +304,9 @@ func toggleBossKey() {
 // right thread for these calls; the mutex only guards the saved state.
 
 var user32 = syscall.NewLazyDLL("user32.dll")
+var shell32 = syscall.NewLazyDLL("shell32.dll")
+
+var procShellExecute = shell32.NewProc("ShellExecuteW")
 
 var (
 	procGetWindowPlacement = user32.NewProc("GetWindowPlacement")

@@ -193,11 +193,11 @@ function makeCard(item, src) {
 }
 
 /* ---------- home ---------- */
-// 首页展示三选一：hot 热门推荐 / custom 自定义图片 / none 不展示。
+// 首页展示二选一：hot 热门推荐 / none 不展示。
 // 未知值一律按 hot（后端也会归一化，这里是前端双保险）。
 function homeShowOf() {
   const v = settings && settings.homeShow;
-  return (v === 'custom' || v === 'none') ? v : 'hot';
+  return v === 'none' ? v : 'hot';
 }
 function resumeMap() {
   try { return JSON.parse(localStorage.getItem('litv_resume_v1') || '{}'); } catch { return {}; }
@@ -221,7 +221,6 @@ function renderHome() {
     block.classList.add('hidden');
   }
   renderHot();
-  renderPics();
 }
 
 /* 热门推荐：豆瓣热门（电影 5 + 电视剧 5，最多 10 部），一个会话只拉一次。
@@ -277,62 +276,6 @@ function makeHotCard(h) {
     doSearch(h.title);
   });
   return card;
-}
-
-/* 自定义图片：用户自己传的图（1–6 张），存在本地、由本地服务出图，
-   在热门推荐的位置慢慢轮播（约 6 秒淡入淡出一次）。单张就是静态
-   图；一张都没有时留一句温柔的占位提示，不留空洞。图不在眼前
-   （首页被切走）时轮播暂停。 */
-let homePics = []; // 已存图片的文件名，展示顺序
-let picsTimer = null;
-let picsIdx = 0;
-async function loadHomePics() {
-  try {
-    const d = await api('/api/homepics');
-    homePics = d.pics || [];
-  } catch { homePics = []; }
-}
-function stopPicsRotation() {
-  if (picsTimer) { clearInterval(picsTimer); picsTimer = null; }
-}
-function renderPics() {
-  const block = $('#picsBlock');
-  stopPicsRotation();
-  if (homeShowOf() !== 'custom') { block.classList.add('hidden'); return; }
-  const banner = $('#picsBanner');
-  const dots = $('#picsDots');
-  banner.innerHTML = '';
-  dots.innerHTML = '';
-  if (!homePics.length) {
-    const hint = document.createElement('div');
-    hint.className = 'pics-empty';
-    hint.textContent = '去设置里传几张喜欢的图，这里就是你的小天地';
-    banner.appendChild(hint);
-    block.classList.remove('hidden');
-    return;
-  }
-  picsIdx = 0;
-  homePics.forEach((name, i) => {
-    const img = document.createElement('img');
-    img.src = '/homepics/' + encodeURIComponent(name);
-    img.alt = '';
-    if (i === 0) img.classList.add('active');
-    banner.appendChild(img);
-    if (homePics.length > 1) {
-      const d = document.createElement('span');
-      d.className = 'pics-dot' + (i === 0 ? ' active' : '');
-      dots.appendChild(d);
-    }
-  });
-  block.classList.remove('hidden');
-  if (homePics.length > 1) {
-    picsTimer = setInterval(() => {
-      if ($('#view-home').classList.contains('hidden')) return; // 首页不在眼前，先停一停
-      picsIdx = (picsIdx + 1) % homePics.length;
-      $$('#picsBanner img').forEach((im, i) => im.classList.toggle('active', i === picsIdx));
-      $$('#picsDots .pics-dot').forEach((d, i) => d.classList.toggle('active', i === picsIdx));
-    }, 6000);
-  }
 }
 
 /* ---------- search ---------- */
@@ -855,6 +798,11 @@ function renderPlaySide() {
   eps.innerHTML = '';
   const line = playCtx.detail.lines[playCtx.line];
   const kind = lineKind(line);
+  // 侧栏只在真有东西可摆时出现：多线路有切换 chip、多集/多清晰度有
+  // 按钮。单线路＋孤集（典型如电影）时两边都空，整个侧栏藏掉，视频
+  // 贴满整行——留一个 300px 的空框在右边太难看（Si 2026-12-08）。
+  const sideEmpty = !multiLine && kind === 'single';
+  document.querySelector('.play-side')?.classList.toggle('hidden', sideEmpty);
   if (kind === 'quality') {
     const lab = document.createElement('div');
     lab.className = 'side-label';
@@ -1442,19 +1390,16 @@ $('#importConfirm').addEventListener('click', async () => {
     }
   } catch (e) { toast(e.message || '导入失败啦，再试一次吧'); }
 });
-/* 导入成功后把全局状态整个重拉：设置重应用、源列表与首页图片重新
-   同步，再把用户大概率会看的几页顺手重渲（源管理页正是他站着的
-   地方）。走的都是平时就在用的拉取函数，等于把启动流程的数据部分
-   又跑了一遍。 */
+/* 导入成功后把全局状态整个重拉：设置重应用、源列表重新同步，再把
+   用户大概率会看的几页顺手重渲（源管理页正是他站着的地方）。走的
+   都是平时就在用的拉取函数，等于把启动流程的数据部分又跑了一遍。 */
 async function reinitAfterImport() {
   try {
     settings = await api('/api/settings');
     applySettings();
     await refreshStoreCache();
-    await loadHomePics();
   } catch (e) { toast('导入后刷新出了点问题：' + e.message); }
   renderSettingsPage();
-  renderHomePicSettings();
   renderHome();
   renderSourcesPage();
 }
@@ -1540,7 +1485,7 @@ function writeSettingsForm(v) {
   $('#setAutoNext').checked = !!v.autoNext;
   $('#setSkip').value = v.skipIntro || 0;
   $('#setHomeView').value = v.homeView || 'home';
-  $('#setHomeShow').value = (v.homeShow === 'custom' || v.homeShow === 'none') ? v.homeShow : 'hot';
+  $('#setHomeShow').value = (v.homeShow === 'none') ? v.homeShow : 'hot';
 }
 function renderSettingsPage() {
   // 有没应用的草稿时（比如刚改完片头秒数又点了主题色块触发重渲），
@@ -1567,7 +1512,9 @@ function renderSettingsPage() {
   $('#ambientChk').checked = settings.ambientGlow !== false;
   $('#stealthPanel').classList.toggle('hidden', !settings.devMode);
   $('#stealthChk').checked = !!settings.stealthMode;
-  renderHomePicSettings();
+  $('#autoUpdateChk').checked = settings.autoUpdate !== false;
+  if (updInfo) $('#setVersion').textContent = '当前版本 v' + updInfo.current;
+  else if (!updTried) { updTried = true; checkUpdate(false); }
   writeSettingsForm(settings);
   if (draft) writeSettingsForm(draft);
   else clearSettingsDirty();
@@ -1578,19 +1525,136 @@ $('#customColor').addEventListener('input', e => {
 $('#darkChk').addEventListener('change', e => saveSettings({ dark: e.target.checked }).catch(() => {}));
 $('#ambientChk').addEventListener('change', e => saveSettings({ ambientGlow: e.target.checked }).catch(() => {}));
 $('#stealthChk').addEventListener('change', e => {
-  // 关摸鱼时若正开着画中画，一并收掉——总闸关了，小窗不许单留。
-  if (!e.target.checked && document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
   saveSettings({ stealthMode: e.target.checked }).catch(() => {});
 });
 /* 关闭开发模式 (round 26)：连摸鱼一起关——saveSettings 的
-   applySettings 会摘掉 body.stealth（画中画按钮消失）并 syncStealth
-   注销老板键，后端也强制 devMode 关 ⇒ stealthMode 关。面板随
-   renderSettingsPage 隐藏，跟从没解锁过一样。 */
+   applySettings 会 syncStealth 注销老板键，后端也强制 devMode 关
+   ⇒ stealthMode 关。面板随 renderSettingsPage 隐藏，跟从没解锁
+   过一样。（画中画已与摸鱼解绑，不受这里影响。） */
 $('#devModeOffBtn').addEventListener('click', () => {
-  if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
   saveSettings({ devMode: false, stealthMode: false })
     .then(() => { renderSettingsPage(); toast('开发模式已关闭，摸鱼模式也一起收起来了'); })
     .catch(() => {});
+});
+
+/* ---------- 在线更新 (round 27) ----------
+   启动后（或打开设置时）静默查一次版本清单：有新版才弹窗，查不到
+   就当无事发生。下载在后端跑（断点续传＋双源切换＋哈希校验），
+   这里只负责弹窗、进度条和最后的换装重启。 */
+let updInfo = null, updTried = false, updPollTimer = 0;
+const UPD_SOURCE_LABELS = { github: 'GitHub', gitee: '国内镜像（Gitee）' };
+
+async function checkUpdate(manual) {
+  let data;
+  try {
+    data = await api('/api/update/check' + (manual ? '?force=1' : ''));
+  } catch {
+    if (manual) toast('更新失败，请去官方下载');
+    return null;
+  }
+  updInfo = data;
+  const verEl = $('#setVersion');
+  if (verEl) verEl.textContent = '当前版本 v' + data.current;
+  if (data.available && data.latest) openUpdateModal(data.latest);
+  else if (manual) {
+    // 失败原因（404、超时、清单格式不对……）只记后端日志，界面上
+    // 一律一句话：用户不需要看技术细节（Si 2026-12-08）。
+    if (data.error) toast('更新失败，请去官方下载');
+    else toast('已经是最新版啦（v' + data.current + '）');
+  }
+  return data;
+}
+
+function openUpdateModal(m) {
+  $('#updTitle').textContent = '发现新版本 v' + m.version;
+  $('#updMeta').textContent = (m.date || '') + (m.size ? ' · ' + (m.size / 1048576).toFixed(1) + ' MB' : '');
+  $('#updNotes').textContent = m.notes || '';
+  const box = $('#updSources');
+  box.innerHTML = '';
+  (m.downloads || []).forEach((d, i) => {
+    const lab = document.createElement('label');
+    lab.className = 'chk';
+    lab.style.marginRight = '14px';
+    const rb = document.createElement('input');
+    rb.type = 'radio'; rb.name = 'updSource'; rb.value = d.source;
+    if (i === 0) rb.checked = true;
+    lab.appendChild(rb);
+    lab.appendChild(document.createTextNode(' ' + (UPD_SOURCE_LABELS[d.source] || d.source)));
+    box.appendChild(lab);
+  });
+  $('#updNoAuto').checked = !!settings && settings.autoUpdate === false;
+  updSetPhase('idle');
+  $('#updateModal').classList.remove('hidden');
+}
+
+function updSetPhase(phase, msg) {
+  const now = $('#updNow'), cancel = $('#updCancel'), prog = $('#updProgress'), err = $('#updError');
+  err.textContent = phase === 'error' ? (msg || '下载失败，请去官方下载') : '';
+  if (phase === 'downloading') {
+    prog.classList.remove('hidden');
+    cancel.classList.remove('hidden');
+    now.disabled = true; now.textContent = '下载中…';
+  } else if (phase === 'error') {
+    prog.classList.add('hidden');
+    cancel.classList.add('hidden');
+    now.disabled = false; now.textContent = '重试';
+  } else {
+    prog.classList.add('hidden');
+    cancel.classList.add('hidden');
+    now.disabled = false; now.textContent = '立即更新';
+    $('#updBar').style.width = '0';
+    $('#updProgText').textContent = '';
+  }
+}
+
+function stopUpdPoll() { if (updPollTimer) { clearInterval(updPollTimer); updPollTimer = 0; } }
+
+async function pollUpdateStatus() {
+  let st;
+  try { st = await api('/api/update/status'); } catch { return; }
+  if (st.phase === 'downloading') {
+    const pct = st.total > 0 ? Math.floor(st.downloaded / st.total * 100) : 0;
+    $('#updBar').style.width = pct + '%';
+    $('#updProgText').textContent = '正在从 ' + (UPD_SOURCE_LABELS[st.source] || st.source || '') + ' 下载：' +
+      (st.downloaded / 1048576).toFixed(1) + ' / ' + (st.total / 1048576).toFixed(1) + ' MB（' + pct + '%）';
+  } else if (st.phase === 'ready') {
+    stopUpdPoll();
+    $('#updBar').style.width = '100%';
+    $('#updProgText').textContent = '下载完成，正在重启到新版本…';
+    $('#updCancel').classList.add('hidden');
+    try { await apiPost('/api/update/apply', {}); }
+    catch { updSetPhase('error', '换装失败，软件所在文件夹可能不可写'); }
+  } else if (st.phase === 'error') {
+    stopUpdPoll();
+    updSetPhase('error', '下载失败，请去官方下载');
+  } else if (st.phase === 'available') { // 取消后回到待下载
+    stopUpdPoll();
+    updSetPhase('idle');
+  }
+}
+
+$('#updLater').addEventListener('click', () => { stopUpdPoll(); $('#updateModal').classList.add('hidden'); });
+$('#updCancel').addEventListener('click', async () => { try { await apiPost('/api/update/cancel', {}); } catch { /* 状态轮询会收尾 */ } });
+$('#updNow').addEventListener('click', async () => {
+  const sel = document.querySelector('input[name="updSource"]:checked');
+  updSetPhase('downloading');
+  try { await apiPost('/api/update/start', { source: sel ? sel.value : '' }); }
+  catch { updSetPhase('error', '启动下载失败'); return; }
+  stopUpdPoll();
+  updPollTimer = setInterval(pollUpdateStatus, 600);
+  pollUpdateStatus();
+});
+$('#updNoAuto').addEventListener('change', e => {
+  saveSettings({ autoUpdate: !e.target.checked })
+    .then(() => { $('#autoUpdateChk').checked = !e.target.checked; })
+    .catch(() => {});
+});
+$('#autoUpdateChk').addEventListener('change', e => saveSettings({ autoUpdate: e.target.checked }).catch(() => {}));
+$('#checkUpdateBtn').addEventListener('click', () => checkUpdate(true));
+$('#officialSiteBtn')?.addEventListener('click', () => {
+  if (typeof window.litevOpenOfficialSite === 'function') {
+    try { window.litevOpenOfficialSite(); } catch { /* 打不开就算了 */ }
+  }
 });
 $$('#careLevels button').forEach(b => b.addEventListener('click', () => {
   saveSettings({ careLevel: b.dataset.level }).catch(() => {});
@@ -1610,8 +1674,6 @@ $('#applySettingsBtn').addEventListener('click', async () => {
   try {
     await saveSettings(readSettingsForm()); // 落盘 + applySettings（主题/关怀/边框深浅）
     clearSettingsDirty();
-    await loadHomePics(); // 从「自定义图片」切走时后端已把图清空，列表同步回来
-    renderHomePicSettings();
     renderHome(); // 首页按新设置重渲：热门展示立刻出现/消失
     const hv = settings.homeView || 'home';
     if (hv !== prevHomeView) {
@@ -1625,65 +1687,12 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.nav === 'settings') renderSettingsPage();
 }));
 
-/* ---------- settings: custom home pictures ---------- */
-/* 缩略图列表：每张图一个「删除」（连文件一起删），计数 3/6 这样显
-   示。上传走 multipart，一次可选多张、逐张传；后端会把图压小了
-   存本地，前端只拿文件名。 */
-function renderHomePicSettings() {
-  const box = $('#homePicList');
-  if (!box) return;
-  box.innerHTML = '';
-  homePics.forEach(name => {
-    const cell = document.createElement('div');
-    cell.className = 'pic-thumb';
-    const img = document.createElement('img');
-    img.src = '/homepics/' + encodeURIComponent(name);
-    img.alt = '';
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'pic-del';
-    del.textContent = '删除';
-    del.addEventListener('click', async () => {
-      try {
-        const d = await apiPost('/api/homepics/remove', { name });
-        homePics = d.pics || [];
-        renderHomePicSettings();
-        renderPics();
-      } catch (e) { toast(e.message); }
-    });
-    cell.append(img, del);
-    box.appendChild(cell);
-  });
-  const cnt = $('#homePicCount');
-  if (cnt) cnt.textContent = homePics.length + '/6';
-}
-$('#homePicAddBtn').addEventListener('click', () => $('#homePicFile').click());
-$('#homePicFile').addEventListener('change', async e => {
-  const files = Array.from(e.target.files || []);
-  e.target.value = '';
-  const msg = $('#homePicMsg');
-  for (const f of files) {
-    const fd = new FormData();
-    fd.append('image', f);
-    try {
-      const res = await fetch('/api/homepics', { method: 'POST', body: fd });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || '上传失败');
-      homePics = d.pics || homePics;
-      msg.textContent = '存好啦';
-    } catch (err) { msg.textContent = err.message; }
-  }
-  renderHomePicSettings();
-  renderPics();
-});
-
 /* ---------- boot ---------- */
 (async function boot() {
   try {
     settings = await api('/api/settings');
     applySettings();
     await refreshStoreCache();
-    await loadHomePics();
   } catch (e) {
     toast('启动出了点问题：' + e.message);
     settings = { themeColor: 'violet', dark: true, playRate: 1, autoNext: true, skipIntro: 0, homeView: 'home', careMode: false, careLevel: 'light' };
@@ -1696,4 +1705,7 @@ $('#homePicFile').addEventListener('change', async e => {
   const hv = settings.homeView || 'home';
   if (hv === 'favorites') { renderFavorites(); showView('favorites'); }
   else showView('home');
+  // 在线更新 (round 27)：开着自动检查就启动 3 秒后悄悄查一次，
+  // 有新版才弹窗，查不到就当无事发生。
+  if (settings.autoUpdate !== false) { updTried = true; setTimeout(() => checkUpdate(false), 3000); }
 })();
