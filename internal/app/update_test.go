@@ -42,6 +42,33 @@ func TestCompareVersions(t *testing.T) {
 	}
 }
 
+func TestUpdateAvailable(t *testing.T) {
+	self := sha256Hex([]byte("self"))
+	other := sha256Hex([]byte("other"))
+	mk := func(version, sha string) *Manifest {
+		return &Manifest{Version: version, SHA256: sha}
+	}
+	cases := []struct {
+		name string
+		m    *Manifest
+		self string
+		want bool
+	}{
+		{"newer version", mk("1.0.6", other), self, true},
+		{"newer version, no self hash", mk("1.0.6", other), "", true},
+		{"same version, different hash = hotfix", mk(Version, other), self, true},
+		{"same version, same hash", mk(Version, self), self, false},
+		{"same version, no self hash", mk(Version, other), "", false},
+		{"older version", mk("1.0.4", other), self, false},
+		{"nil manifest", nil, self, false},
+	}
+	for _, c := range cases {
+		if got := updateAvailable(c.m, c.self); got != c.want {
+			t.Errorf("%s: updateAvailable = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func sha256Hex(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])

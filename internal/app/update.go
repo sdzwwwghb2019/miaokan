@@ -319,17 +319,66 @@ func downloadAttempt(ctx context.Context, src DownloadSource, dest string, wantS
 	return nil
 }
 
-func verifyFileSHA(path, want string) (bool, error) {
+func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer f.Close()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func verifyFileSHA(path, want string) (bool, error) {
+	sum, err := fileSHA256(path)
+	if err != nil {
 		return false, err
 	}
-	return strings.EqualFold(hex.EncodeToString(h.Sum(nil)), want), nil
+	return strings.EqualFold(sum, want), nil
+}
+
+// ownSHA256 hashes the running executable, computed once. The
+// same-version hotfix check compares it against the manifest hash.
+var ownSHA struct {
+	sync.Once
+	sum string
+	err error
+}
+
+func ownSHA256() (string, error) {
+	ownSHA.Once.Do(func() {
+		exe, err := os.Executable()
+		if err != nil {
+			ownSHA.err = err
+			return
+		}
+		ownSHA.sum, ownSHA.err = fileSHA256(exe)
+	})
+	return ownSHA.sum, ownSHA.err
+}
+
+// updateAvailable reports whether the manifest offers something the
+// running build does not already have: either a newer version, or —
+// the same-version hotfix — the same version number with a different
+// exe hash. The hotfix arm lets a fix ship under an unchanged version
+// (Si 2026-12-10); builds already in the field without this check
+// never see such a package, which is accepted — they can always
+// re-download manually.
+func updateAvailable(m *Manifest, selfSHA string) bool {
+	if m == nil {
+		return false
+	}
+	switch compareVersions(m.Version, Version) {
+	case 1:
+		return true
+	case 0:
+		return selfSHA != "" && m.SHA256 != "" &&
+			!strings.EqualFold(selfSHA, m.SHA256)
+	}
+	return false
 }
 
 // updatePaths locates the running executable and its staging file.
@@ -447,11 +496,12 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 			// A cached manifest beats none; serve it silently.
 		} else {
 			m = fetched
+			self, _ := ownSHA256()
 			s.upd.mu.Lock()
 			s.upd.manifest = fetched
 			s.upd.checkedAt = time.Now()
 			if s.upd.phase == "idle" || s.upd.phase == "available" {
-				if compareVersions(fetched.Version, Version) > 0 {
+				if updateAvailable(fetched, self) {
 					s.upd.phase = "available"
 				} else {
 					s.upd.phase = "idle"
@@ -460,9 +510,10 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 			s.upd.mu.Unlock()
 		}
 	}
+	self, _ := ownSHA256()
 	resp := map[string]any{
 		"current":   Version,
-		"available": m != nil && compareVersions(m.Version, Version) > 0,
+		"available": updateAvailable(m, self),
 	}
 	if m != nil {
 		resp["latest"] = m
@@ -498,7 +549,7 @@ func (s *Server) handleUpdateStart(w http.ResponseWriter, r *http.Request) {
 		s.upd.checkedAt = time.Now()
 		s.upd.mu.Unlock()
 	}
-	if compareVersions(m.Version, Version) <= 0 {
+	if self, _ := ownSHA256(); !updateAvailable(m, self) {
 		writeErr(w, http.StatusBadRequest, "已经是最新版了")
 		return
 	}

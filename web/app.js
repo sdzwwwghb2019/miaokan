@@ -1574,7 +1574,9 @@ async function checkUpdate(manual) {
 }
 
 function openUpdateModal(m) {
-  $('#updTitle').textContent = '发现新版本 v' + m.version;
+  $('#updTitle').textContent = (updInfo && updInfo.current === m.version)
+    ? '发现同版本修复包 v' + m.version
+    : '发现新版本 v' + m.version;
   $('#updMeta').textContent = (m.date || '') + (m.size ? ' · ' + (m.size / 1048576).toFixed(1) + ' MB' : '');
   $('#updNotes').textContent = m.notes || '';
   const box = $('#updSources');
