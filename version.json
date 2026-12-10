@@ -1,9 +1,9 @@
 {
   "version": "1.0.5",
-  "date": "2026-12-09",
-  "notes": "新增应用内在线更新（GitHub＋Gitee 双通道、断点续传、下载完先校验指纹再安装）；改为单实例运行，重复双击只把已有窗口带到最前；修复已知 bug。",
-  "size": 8072192,
-  "sha256": "ca7a15c1f6fbe9300454aa373498455d8157381ca96777ebcc7569c551214957",
+  "date": "2026-12-10",
+  "notes": "修复已知 bug。",
+  "size": 8072704,
+  "sha256": "ebc242728960a3f8b5dc0f6ce1f5c3f2282204b7b022dd82a3de0da05b988fb0",
   "downloads": [
     {
       "source": "github",

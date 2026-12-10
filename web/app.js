@@ -166,6 +166,15 @@ $('#logoHome').addEventListener('click', () => {
 });
 
 /* ---------- cards ---------- */
+// 默认订阅带来的源不露真名，界面上统一显示「默认源N」（N 按它在
+// 默认源列表里的顺序）。只换显示，存的名字、地址、开关都不动；
+// 自定义源和别的订阅带来的源照常显示原名。
+function srcDisplayName(src) {
+  if (!src) return '';
+  const defaults = ((storeData && storeData.sources) || []).filter(s => s.subId === 'default-vod');
+  const i = defaults.findIndex(s => s.url === src.url);
+  return i >= 0 ? '默认源' + (i + 1) : (src.name || '');
+}
 function makeCard(item, src) {
   const card = document.createElement('div');
   card.className = 'card';
@@ -186,7 +195,7 @@ function makeCard(item, src) {
   name.title = item.vod_name || '';
   const sub = document.createElement('div');
   sub.className = 'sub';
-  sub.textContent = [item.type_name, item.vod_year, src ? src.name : ''].filter(Boolean).join(' · ');
+  sub.textContent = [item.type_name, item.vod_year, src ? srcDisplayName(src) : ''].filter(Boolean).join(' · ');
   card.append(poster, name, sub);
   card.addEventListener('click', () => openDetail(src, String(item.vod_id)));
   return card;
@@ -213,7 +222,7 @@ function renderHome() {
     entries.forEach(e => {
       const item = { vod_id: e.id, vod_name: e.name, vod_pic: e.pic, vod_remarks: e.epName || '' };
       const card = makeCard(item, { name: e.srcName, url: e.src });
-      card.querySelector('.sub').textContent = `看到 ${Math.floor(e.pos / 60)} 分钟 · ${e.srcName}`;
+      card.querySelector('.sub').textContent = `看到 ${Math.floor(e.pos / 60)} 分钟 · ${srcDisplayName({ url: e.src, name: e.srcName })}`;
       card.onclick = () => openDetail({ name: e.srcName, url: e.src }, e.id, { line: e.line, ep: e.ep });
       grid.appendChild(card);
     });
@@ -301,8 +310,8 @@ async function doSearch(kw) {
     grid.className = 'grid';
     let any = false;
     (data.groups || []).forEach(g => {
-      if (g.status === 'fail') strip.appendChild(statusChip(g.source.name + ' 无响应'));
-      else if (g.status === 'empty') strip.appendChild(statusChip(g.source.name + ' 暂无内容'));
+      if (g.status === 'fail') strip.appendChild(statusChip(srcDisplayName(g.source) + ' 无响应'));
+      else if (g.status === 'empty') strip.appendChild(statusChip(srcDisplayName(g.source) + ' 暂无内容'));
       (g.items || []).forEach(it => {
         any = true;
         grid.appendChild(makeCard(it, g.source));
@@ -339,7 +348,7 @@ function renderBrowseSources() {
   sel.innerHTML = '';
   enabledVodSources().forEach(s => {
     const o = document.createElement('option');
-    o.value = s.url; o.textContent = s.name;
+    o.value = s.url; o.textContent = srcDisplayName(s);
     sel.appendChild(o);
   });
   if (prev && enabledVodSources().some(s => s.url === prev)) sel.value = prev;
@@ -566,7 +575,7 @@ function renderDetail() {
     ['状态', detail.vod_remarks],
     ['主演', detail.vod_actor],
     ['导演', detail.vod_director],
-    ['来源', src.name],
+    ['来源', srcDisplayName(src)],
   ].filter(r => r[1]);
   meta.innerHTML = `<h2 style="margin-top:0">${esc(detail.vod_name)}</h2>` +
     rows.map(r => `<p>${esc(r[0])}：<b>${esc(r[1])}</b></p>`).join('');
@@ -717,7 +726,7 @@ function startPlay(lineIdx, epIdx) {
   showView('play');
   const epName = epDisplayName(detail, lineIdx, epIdx);
   $('#playTitle').textContent = epName ? detail.vod_name + ' · ' + epName : detail.vod_name;
-  $('#playMsg').textContent = lineLabel(lineIdx) + '（' + src.name + '）';
+  $('#playMsg').textContent = lineLabel(lineIdx) + '（' + srcDisplayName(src) + '）';
   renderPlaySide();
 
   const v = $('#video');
@@ -1246,8 +1255,7 @@ function renderSubs() {
     row.className = 'sub-row';
     const count = ((storeData && storeData.sources) || []).filter(s => s.subId === sub.id).length;
     row.innerHTML = `<div class="grow"><div>${esc(sub.name)}
-      ${sub.isDefault ? '<span class="tag">官方默认</span>' : ''} <span class="tag">${count} 个源</span></div>
-      <div class="url">${esc(sub.url)}</div></div>`;
+      ${sub.isDefault ? '<span class="tag">官方默认</span>' : ''} <span class="tag">${count} 个源</span></div></div>`;
     const del = document.createElement('button');
     del.className = 'mini-btn';
     del.textContent = '删掉';
@@ -1275,7 +1283,7 @@ function renderSourceList(kind, box) {
     dot.className = 'dot' + (src.status === 'ok' ? ' ok' : src.status === 'fail' ? ' fail' : '');
     const grow = document.createElement('div');
     grow.className = 'grow';
-    grow.innerHTML = `<div>${esc(src.name)} ${src.custom ? '<span class="tag">自定义</span>' : ''}</div><div class="url">${esc(src.url)}</div>`;
+    grow.innerHTML = `<div>${esc(srcDisplayName(src))} ${src.custom ? '<span class="tag">自定义</span>' : ''}</div>`;
     const sw = document.createElement('label');
     sw.className = 'switch';
     const chk = document.createElement('input');
