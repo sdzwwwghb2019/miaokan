@@ -23,7 +23,7 @@ import (
 func TestNullListsInConfigServeAsEmptyArrays(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	cfgDir := filepath.Join(dir, "LiteV")
+	cfgDir := filepath.Join(dir, "MeowWatch")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

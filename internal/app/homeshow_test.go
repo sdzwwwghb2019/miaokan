@@ -30,7 +30,7 @@ func TestHomeShowMigration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("XDG_CONFIG_HOME", dir)
-			cfgDir := filepath.Join(dir, "LiteV")
+			cfgDir := filepath.Join(dir, "MeowWatch")
 			if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +67,7 @@ func TestHomeShowMigration(t *testing.T) {
 func TestStaleHomePicsDirsRemovedOnOpen(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	cfgDir := filepath.Join(dir, "LiteV")
+	cfgDir := filepath.Join(dir, "MeowWatch")
 	for _, name := range []string{"homepics", "homepics.importing", "homepics.before-import"} {
 		d := filepath.Join(cfgDir, name)
 		if err := os.MkdirAll(d, 0o755); err != nil {

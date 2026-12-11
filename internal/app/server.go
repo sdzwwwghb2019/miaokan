@@ -90,6 +90,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/favorites", s.handleGetFavorites)
 	mux.HandleFunc("POST /api/favorites/toggle", s.handleToggleFavorite)
 
+	mux.HandleFunc("GET /api/history", s.handleGetHistory)
+	mux.HandleFunc("POST /api/history/record", s.handleRecordHistory)
+	mux.HandleFunc("POST /api/history/import", s.handleImportHistory)
+	mux.HandleFunc("POST /api/history/remove", s.handleRemoveHistory)
+	mux.HandleFunc("POST /api/history/clear", s.handleClearHistory)
+	mux.HandleFunc("POST /api/history/dir", s.handleSetHistoryDir)
+
 	mux.HandleFunc("GET /api/backup/export", s.handleExportBackup)
 	mux.HandleFunc("POST /api/backup/import", s.handleImportBackup)
 
@@ -136,6 +143,15 @@ func (s *Server) handleAddSubscription(w http.ResponseWriter, r *http.Request) {
 	if err := decodeBody(r, &in); err != nil || strings.TrimSpace(in.URL) == "" {
 		writeErr(w, http.StatusBadRequest, "订阅地址不能为空")
 		return
+	}
+	// 同一个订阅加两遍只会得到两套重复的源（v1.0.6 去重）：地址
+	// 归一化后已存在就直接拦下，连拉取都不用做。
+	want := NormalizeSourceURL(in.URL)
+	for _, sub := range s.store.Snapshot().Subscriptions {
+		if NormalizeSourceURL(sub.URL) == want {
+			writeErr(w, http.StatusBadRequest, "这个订阅已经加过啦，不用重复添加")
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -187,12 +203,21 @@ func (s *Server) handleRefreshSubscriptions(w http.ResponseWriter, r *http.Reque
 		Count int    `json:"count,omitempty"`
 	}
 	results := []result{}
+	// 总时限 (v1.0.6)：订阅多了串行刷新不再无限等，45 秒封顶；
+	// 预算用完的订阅明确报「超时跳过」，而不是让用户干等。
+	totalCtx, totalCancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer totalCancel()
 	for _, sub := range cfg.Subscriptions {
 		if in.ID != "" && sub.ID != in.ID {
 			continue
 		}
 		res := result{ID: sub.ID, Name: sub.Name}
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		if totalCtx.Err() != nil {
+			res.Error = "刷新超时，先跳过啦"
+			results = append(results, res)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(totalCtx, 20*time.Second)
 		name, sources, err := s.cms.FetchSubscription(ctx, sub.URL, sub.Kind)
 		cancel()
 		if err != nil {
@@ -480,4 +505,97 @@ func (s *Server) handleImportBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// --- 观看历史 (v1.0.6) ---------------------------------------------------------
+
+func (s *Server) historyView() map[string]any {
+	dir, isDefault := s.store.HistoryDir()
+	return map[string]any{
+		"entries":   s.store.HistoryEntries(),
+		"dir":       dir,
+		"isDefault": isDefault,
+	}
+}
+
+func (s *Server) handleGetHistory(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.historyView())
+}
+
+func (s *Server) handleRecordHistory(w http.ResponseWriter, r *http.Request) {
+	var e HistoryEntry
+	if err := decodeBody(r, &e); err != nil {
+		writeErr(w, http.StatusBadRequest, "历史记录格式不对")
+		return
+	}
+	if e.UpdatedAt == 0 {
+		e.UpdatedAt = time.Now().Unix()
+	}
+	entries, err := s.store.RecordHistory(e)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+}
+
+func (s *Server) handleImportHistory(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Entries []HistoryEntry `json:"entries"`
+	}
+	if err := decodeBody(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "历史记录格式不对")
+		return
+	}
+	entries, err := s.store.ImportHistory(in.Entries)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+}
+
+func (s *Server) handleRemoveHistory(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SourceURL string `json:"sourceUrl"`
+		VodID     string `json:"vodId"`
+	}
+	if err := decodeBody(r, &in); err != nil || in.SourceURL == "" || in.VodID == "" {
+		writeErr(w, http.StatusBadRequest, "缺少要删除的记录")
+		return
+	}
+	entries, err := s.store.RemoveHistory(in.SourceURL, in.VodID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+}
+
+func (s *Server) handleClearHistory(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.ClearHistory(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.historyView())
+}
+
+func (s *Server) handleSetHistoryDir(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Dir string `json:"dir"`
+	}
+	if err := decodeBody(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "保存位置格式不对")
+		return
+	}
+	dir, entries, err := s.store.SetHistoryDir(in.Dir)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entries":   entries,
+		"dir":       dir,
+		"isDefault": in.Dir == "",
+	})
 }

@@ -140,6 +140,7 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
   const nav = b.dataset.nav;
   if (nav === 'browse') renderBrowseSources();
   if (nav === 'favorites') renderFavorites();
+  if (nav === 'history') renderHistory();
   if (nav === 'sources') renderSourcesPage();
   showView(nav);
 }));
@@ -208,8 +209,60 @@ function homeShowOf() {
   const v = settings && settings.homeShow;
   return v === 'none' ? v : 'hot';
 }
-function resumeMap() {
+/* ---------- 观看历史 (v1.0.6) ----------
+   历史与续播的唯一数据源是后端 history.json（见后端 history.go）：
+   这里只留一份内存镜像，渲染「继续观看」和历史页都从它派生。
+   老版本存在 localStorage 里的续播记录在首次启动时一次性导入
+   （loadHistory），之后 localStorage 不再参与。 */
+let historyEntries = [];
+function legacyResumeMap() {
   try { return JSON.parse(localStorage.getItem('litv_resume_v1') || '{}'); } catch { return {}; }
+}
+function resumeMap() {
+  const map = {};
+  historyEntries.forEach(e => {
+    map[e.sourceUrl + '|' + e.vodId] = {
+      src: e.sourceUrl, srcName: e.source, id: e.vodId, name: e.name, pic: e.pic,
+      line: e.line, ep: e.ep, epName: e.epName, pos: e.pos, ts: (e.updatedAt || 0) * 1000,
+    };
+  });
+  return map;
+}
+async function loadHistory() {
+  try {
+    const d = await api('/api/history');
+    historyEntries = d.entries || [];
+  } catch { historyEntries = []; }
+  const legacy = legacyResumeMap();
+  const keys = Object.keys(legacy);
+  if (!keys.length) return;
+  const entries = keys.map(k => {
+    const e = legacy[k];
+    return {
+      sourceUrl: e.src, source: e.srcName, vodId: String(e.id),
+      name: e.name, pic: e.pic, line: e.line || 0, ep: e.ep || 0,
+      epName: e.epName || '', pos: e.pos || 0,
+      updatedAt: Math.floor((e.ts || Date.now()) / 1000),
+    };
+  });
+  try {
+    const d = await apiPost('/api/history/import', { entries });
+    historyEntries = d.entries || historyEntries;
+    localStorage.removeItem('litv_resume_v1');
+  } catch { /* 导入失败下次启动再试，localStorage 先留着别丢 */ }
+}
+function recordHistory(entry) {
+  const key = entry.sourceUrl + '|' + entry.vodId;
+  historyEntries = [entry]
+    .concat(historyEntries.filter(e => (e.sourceUrl + '|' + e.vodId) !== key))
+    .slice(0, 200);
+  // keepalive: 关窗前最后一笔（beforeunload 里调）也尽量送达。
+  fetch('/api/history/record', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(entry),
+    keepalive: true,
+  }).catch(() => {});
 }
 function renderHome() {
   // 继续观看
@@ -221,9 +274,12 @@ function renderHome() {
     grid.innerHTML = '';
     entries.forEach(e => {
       const item = { vod_id: e.id, vod_name: e.name, vod_pic: e.pic, vod_remarks: e.epName || '' };
-      const card = makeCard(item, { name: e.srcName, url: e.src });
+      // cloneNode 把 makeCard 自带的点击（不带续播落点）剥掉，只留
+      // 下面这一个带 line/ep 的——两个都留着的话点一次会发两次
+      // 详情请求（复盘里记过的老毛病）。
+      const card = makeCard(item, { name: e.srcName, url: e.src }).cloneNode(true);
       card.querySelector('.sub').textContent = `看到 ${Math.floor(e.pos / 60)} 分钟 · ${srcDisplayName({ url: e.src, name: e.srcName })}`;
-      card.onclick = () => openDetail({ name: e.srcName, url: e.src }, e.id, { line: e.line, ep: e.ep });
+      card.addEventListener('click', () => openDetail({ name: e.srcName, url: e.src }, e.id, { line: e.line, ep: e.ep, pos: e.pos }));
       grid.appendChild(card);
     });
   } else {
@@ -231,6 +287,69 @@ function renderHome() {
   }
   renderHot();
 }
+
+/* ---------- 观看历史页 ---------- */
+function renderHistory() {
+  const grid = $('#historyGrid');
+  grid.innerHTML = '';
+  if (!historyEntries.length) {
+    grid.innerHTML = '<div class="empty">还没有观看记录，看一集就会记在这里啦</div>';
+    return;
+  }
+  historyEntries.forEach(e => {
+    const item = { vod_id: e.vodId, vod_name: e.name, vod_pic: e.pic, vod_remarks: e.epName || '' };
+    const card = makeCard(item, { name: e.source, url: e.sourceUrl }).cloneNode(true);
+    const when = new Date((e.updatedAt || 0) * 1000);
+    const hh = String(when.getHours()).padStart(2, '0');
+    const mm = String(when.getMinutes()).padStart(2, '0');
+    const whenText = (when.getMonth() + 1) + '月' + when.getDate() + '日 ' + hh + ':' + mm;
+    card.querySelector('.sub').textContent =
+      [e.epName, '看到 ' + Math.floor((e.pos || 0) / 60) + ' 分钟', srcDisplayName({ url: e.sourceUrl, name: e.source }), whenText]
+        .filter(Boolean).join(' · ');
+    card.addEventListener('click', () => openDetail({ name: e.source, url: e.sourceUrl }, e.vodId, { line: e.line, ep: e.ep, pos: e.pos }));
+    const del = document.createElement('button');
+    del.className = 'hist-del';
+    del.type = 'button';
+    del.textContent = '✕';
+    del.title = '删掉这条记录';
+    del.setAttribute('aria-label', '删掉这条记录');
+    del.addEventListener('click', async ev => {
+      ev.stopPropagation();
+      try {
+        const d = await apiPost('/api/history/remove', { sourceUrl: e.sourceUrl, vodId: e.vodId });
+        historyEntries = d.entries || [];
+        renderHistory();
+        renderHome();
+      } catch { toast('没删掉，再试一次吧'); }
+    });
+    card.querySelector('.poster').appendChild(del);
+    grid.appendChild(card);
+  });
+}
+let clearHistoryArmTimer = 0;
+$('#clearHistoryBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = '再点一次确认清空';
+    clearTimeout(clearHistoryArmTimer);
+    clearHistoryArmTimer = setTimeout(() => {
+      btn.dataset.armed = '';
+      btn.textContent = '清空历史';
+    }, 3000);
+    return;
+  }
+  clearTimeout(clearHistoryArmTimer);
+  btn.dataset.armed = '';
+  btn.textContent = '清空历史';
+  try {
+    await apiPost('/api/history/clear', {});
+    historyEntries = [];
+    renderHistory();
+    renderHome();
+    toast('历史清干净啦');
+  } catch { toast('没清掉，再试一次吧'); }
+});
 
 /* 热门推荐：豆瓣热门（电影 5 + 电视剧 5，最多 10 部），一个会话只拉一次。
    拉不到就安安静静地不显示这一块，首页保持干净，不留任何报错文字。 */
@@ -450,7 +569,7 @@ function epDisplayName(detail, lineIdx, epIdx) {
    - 还没开播时默认选第一条活着的线路（自动播放顶替、播放出错时
      的一键切换都用这个结论）；
    - 全部探不通时不折腾——保持原顺序，探测可能误杀，绝不拦播放。
-   结论按 (源, 片子) 缓存，整个会话有效。线路的身份永远是原始
+   结论按 (源, 片子) 缓存，新鲜期 5 分钟，过期重探。线路的身份永远是原始
    下标：排序只影响显示顺序，切换与续播逻辑一律按原始下标走。 */
 const probeCache = new Map(); // key -> {done, states: Map<lineIdx, bool>}
 function probeKeyFor(src, detail) { return src.url + '|' + String(detail.vod_id); }
@@ -500,11 +619,16 @@ function firstOkLineWithEp(src, detail, epIdx, excludeIdx) {
   }
   return null;
 }
+const PROBE_TTL_MS = 5 * 60 * 1000;
 function ensureProbes(src, detail) {
   if (!src || !detail || !(detail.lines || []).length) return;
   const key = probeKeyFor(src, detail);
-  if (probeCache.has(key)) return;
-  const entry = { done: false, states: new Map() };
+  // 结论只新鲜 5 分钟（v1.0.6 修「探活结果不刷新」）：过期后重新
+  // 探一遍——线路会恢复、也会新坏，一次结论用一整个会话不靠谱。
+  // 正在探的（done=false）不打断。
+  const existing = probeCache.get(key);
+  if (existing && (!existing.done || Date.now() - existing.ts < PROBE_TTL_MS)) return;
+  const entry = { done: false, ts: Date.now(), states: new Map() };
   probeCache.set(key, entry);
   const jobs = (detail.lines || []).map((line, li) => {
     const ep0 = line.episodes && line.episodes[0];
@@ -543,6 +667,7 @@ async function openDetail(src, id, autoplay) {
     renderDetail();
     if (detailAutoPlay) {
       let { line, ep } = detailAutoPlay;
+      const wantPos = detailAutoPlay.pos;
       detailAutoPlay = null;
       // 探测结论还在（同一会话里看过这部片子）：原定线路若已探死，
       // 默认播放就落到第一条活着且有同一集的线路上，别让用户对着
@@ -551,7 +676,14 @@ async function openDetail(src, id, autoplay) {
         const alt = firstOkLineWithEp(src, detail, ep, line);
         if (alt != null) line = alt;
       }
-      if (detail.lines[line] && detail.lines[line].episodes[ep]) startPlay(line, ep);
+      if (detail.lines[line] && detail.lines[line].episodes[ep]) {
+        // 从历史/继续观看点进来的，把上次进度直接交给 startPlay
+        // （pendingSeek 优先于一切落点逻辑）：startPlay 里按线路
+        // 匹配续播记录的老路子，遇上探活换线就落空、进度丢失
+        // （Si 首测实锤）。点名续播就该按点名的位置落座。
+        if (wantPos > 5) pendingSeek = wantPos;
+        startPlay(line, ep);
+      }
     }
   } catch (err) {
     body.innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
@@ -674,15 +806,13 @@ async function updateFavBtn(btn, known) {
 function resumeKey(src, id) { return src.url + '|' + id; }
 function saveResume(pos) {
   if (!playCtx) return;
-  const map = resumeMap();
   const { src, detail, line, ep } = playCtx;
-  map[resumeKey(src, String(detail.vod_id))] = {
-    src: src.url, srcName: src.name, id: String(detail.vod_id),
+  recordHistory({
+    sourceUrl: src.url, source: src.name, vodId: String(detail.vod_id),
     name: detail.vod_name, pic: detail.vod_pic,
     line, ep, epName: epDisplayName(detail, line, ep),
-    pos: Math.floor(pos || 0), ts: Date.now(),
-  };
-  localStorage.setItem('litv_resume_v1', JSON.stringify(map));
+    pos: Math.floor(pos || 0), updatedAt: Math.floor(Date.now() / 1000),
+  });
 }
 function stopPlayback() {
   const v = $('#video');
@@ -695,18 +825,49 @@ function stopPlayback() {
 /* 一次性进度传递：出错提示里点「换到线路N」时，把当前进度交给
    下一次 startPlay，落点后接着播。普通选集/切线不设它。 */
 let pendingSeek = null;
-// 播放出致命错误时的提示：原有文案之外，若探测结论里有活着的
-// 备选线路（且有同一集），再给一个一键切换按钮；没有就纯文案。
+/* 本次播放（同一部片子、同一集）里已经致命失败过的线路：自动换线
+   时排除它们，免得在两条死线之间来回跳。换集/换片时在 startPlay
+   里清空。 */
+let deadLinesThisPlay = new Set();
+/* 自动换线的一句话说明：startPlay 会重写 playMsg，先存这里，
+   startPlay 落笔后盖回去。 */
+let pendingPlayMsg = null;
+// 自动换线的候选：优先探测确认活着的；探测还没结论（或没有活线）
+// 时，顺显示顺序找一条本集没试过的——总比停在死线上强。
+function autoSwitchCandidate() {
+  if (!playCtx) return null;
+  const { src, detail, ep, line } = playCtx;
+  const ok = firstOkLineWithEp(src, detail, ep, line);
+  if (ok != null && !deadLinesThisPlay.has(ok)) return ok;
+  for (const li of lineDisplayOrder(src, detail)) {
+    if (li === line || deadLinesThisPlay.has(li)) continue;
+    if (detail.lines[li].episodes.length > ep) return li;
+  }
+  return null;
+}
+// 播放出致命错误时（v1.0.6 改自动换线）：先带着进度自动换到一条
+// 没失败过的线路接着播；实在没线可换，才停下来报错（并保留原来
+// 的一键切换按钮，指向探测确认活着的那条）。
 function showPlayError(details) {
   const msg = $('#playMsg');
+  if (!playCtx) {
+    msg.textContent = '播放出了点问题（' + details + '），换个线路或集数试试';
+    return;
+  }
+  deadLinesThisPlay.add(playCtx.line);
+  const alt = autoSwitchCandidate();
+  if (alt != null) {
+    pendingPlayMsg = '这条线路播不了（' + details + '），已经自动换到' + lineLabel(alt) + ' 接着播';
+    switchLineKeepPos(alt);
+    return;
+  }
   msg.textContent = '播放出了点问题（' + details + '），换个线路或集数试试';
-  if (!playCtx) return;
-  const alt = firstOkLineWithEp(playCtx.src, playCtx.detail, playCtx.ep, playCtx.line);
-  if (alt == null) return;
+  const manual = firstOkLineWithEp(playCtx.src, playCtx.detail, playCtx.ep, playCtx.line);
+  if (manual == null) return;
   const b = document.createElement('button');
   b.className = 'mini-btn switch-line-btn';
-  b.textContent = '换到' + lineLabel(alt);
-  b.addEventListener('click', () => switchLineKeepPos(alt));
+  b.textContent = '换到' + lineLabel(manual);
+  b.addEventListener('click', () => switchLineKeepPos(manual));
   msg.append(' ', b);
 }
 // 切到另一条线路的同一集，并把当前进度带过去接着播；
@@ -722,11 +883,13 @@ function startPlay(lineIdx, epIdx) {
   const { src, detail } = currentDetail;
   const line = detail.lines[lineIdx];
   if (!line || !line.episodes[epIdx]) return;
+  if (!playCtx || playCtx.detail !== detail || playCtx.ep !== epIdx) deadLinesThisPlay = new Set();
   playCtx = { src, detail, line: lineIdx, ep: epIdx };
   showView('play');
   const epName = epDisplayName(detail, lineIdx, epIdx);
   $('#playTitle').textContent = epName ? detail.vod_name + ' · ' + epName : detail.vod_name;
   $('#playMsg').textContent = lineLabel(lineIdx) + '（' + srcDisplayName(src) + '）';
+  if (pendingPlayMsg) { $('#playMsg').textContent = pendingPlayMsg; pendingPlayMsg = null; }
   renderPlaySide();
 
   const v = $('#video');
@@ -1406,6 +1569,7 @@ async function reinitAfterImport() {
     settings = await api('/api/settings');
     applySettings();
     await refreshStoreCache();
+    await loadHistory();
   } catch (e) { toast('导入后刷新出了点问题：' + e.message); }
   renderSettingsPage();
   renderHome();
@@ -1522,7 +1686,10 @@ function renderSettingsPage() {
   $('#stealthChk').checked = !!settings.stealthMode;
   $('#autoUpdateChk').checked = settings.autoUpdate !== false;
   if (updInfo) $('#setVersion').textContent = '当前版本 v' + updInfo.current;
-  else if (!updTried) { updTried = true; checkUpdate(false); }
+  // 自动检查关着的时候，进设置页也不能把更新窗弹出来（v1.0.6 修）：
+  // 这里的兜底检查只在自动检查开着、且启动时还没查成时才补查。
+  else if (!updTried && settings.autoUpdate !== false) { updTried = true; checkUpdate(false); }
+  refreshHistoryDirUI();
   writeSettingsForm(settings);
   if (draft) writeSettingsForm(draft);
   else clearSettingsDirty();
@@ -1544,6 +1711,44 @@ $('#devModeOffBtn').addEventListener('click', () => {
     .then(() => { renderSettingsPage(); toast('开发模式已关闭，摸鱼模式也一起收起来了'); })
     .catch(() => {});
 });
+
+/* ---------- 观看历史保存位置 (v1.0.6) ---------- */
+async function refreshHistoryDirUI() {
+  const el = $('#historyDirText');
+  if (!el) return;
+  try {
+    const d = await api('/api/history');
+    historyEntries = d.entries || historyEntries;
+    el.textContent = d.dir + (d.isDefault ? '（默认位置）' : '');
+    const resetBtn = $('#resetHistoryDirBtn');
+    if (resetBtn) resetBtn.disabled = !!d.isDefault;
+  } catch { /* 历史拿不到不影响设置页其他部分 */ }
+}
+async function setHistoryDir(dir) {
+  const msg = $('#historyDirMsg');
+  if (msg) msg.textContent = '正在搬家…';
+  try {
+    const d = await apiPost('/api/history/dir', { dir });
+    historyEntries = d.entries || [];
+    if (msg) msg.textContent = dir
+      ? '搬好啦，记录都在新位置的 MeowWatch_history 文件夹里，旧位置已经清掉'
+      : '搬好啦，历史已经回到默认位置';
+    refreshHistoryDirUI();
+    renderHome();
+  } catch (e) {
+    if (msg) msg.textContent = e.message;
+  }
+}
+$('#pickHistoryDirBtn').addEventListener('click', async () => {
+  if (typeof window.litevPickFolder !== 'function') {
+    toast('这个环境里没法弹窗选文件夹');
+    return;
+  }
+  let path = '';
+  try { path = await window.litevPickFolder(); } catch { path = ''; }
+  if (path) setHistoryDir(path); // 取消选择就什么都不变
+});
+$('#resetHistoryDirBtn').addEventListener('click', () => setHistoryDir(''));
 
 /* ---------- 在线更新 (round 27) ----------
    启动后（或打开设置时）静默查一次版本清单：有新版才弹窗，查不到
@@ -1703,6 +1908,7 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
     settings = await api('/api/settings');
     applySettings();
     await refreshStoreCache();
+    await loadHistory();
   } catch (e) {
     toast('启动出了点问题：' + e.message);
     settings = { themeColor: 'violet', dark: true, playRate: 1, autoNext: true, skipIntro: 0, homeView: 'home', careMode: false, careLevel: 'light' };

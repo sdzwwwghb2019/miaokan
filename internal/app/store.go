@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -61,6 +62,7 @@ type Settings struct {
 	DevMode     bool    `json:"devMode"`     // 开发模式 (round 25): unlocked by clicking the sidebar logo 7 times; unlocks the 摸鱼模式 panel in settings
 	StealthMode bool    `json:"stealthMode"` // 摸鱼模式 (round 25): shows the PiP button and arms the boss key; default off, meaningless until DevMode is unlocked
 	AutoUpdate  bool    `json:"autoUpdate"`  // 自动检查更新 (round 27): silently check version.json on startup; absent key in old configs means ON (see prepareConfig)
+	HistoryDir  string  `json:"historyDir"`  // 观看历史保存位置 (v1.0.6): user-chosen folder for history.json; "" means the config dir
 }
 
 // FavItem is a bookmarked video.
@@ -342,19 +344,115 @@ type Store struct {
 	dir  string // config dir (holds config.json)
 	path string
 	cfg  *Config
+
+	// 观看历史 (v1.0.6): kept in its own file (history.json) in its
+	// own directory — the config dir by default, or a folder the user
+	// picked in Settings. Guarded by histMu, persisted on change.
+	histMu  sync.Mutex
+	hist    []HistoryEntry
+	histDir string
 }
 
-// ConfigDir returns %APPDATA%/LiteV on Windows (os.UserConfigDir based).
+// ConfigDir returns the config directory: %APPDATA%/MeowWatch on
+// Windows (os.UserConfigDir based). Before v1.0.6 the folder was
+// named LiteV (the internal codename); OpenStore moves a legacy
+// folder over on first run. Until that move happens — or if it
+// fails — the legacy folder still holds the live config, and this
+// reports it, so every caller agrees with the store about where
+// things live.
 func ConfigDir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "LiteV"), nil
+	newDir := filepath.Join(base, "MeowWatch")
+	if _, err := os.Stat(filepath.Join(newDir, "config.json")); err == nil {
+		return newDir, nil
+	}
+	legacy := filepath.Join(base, "LiteV")
+	if _, err := os.Stat(filepath.Join(legacy, "config.json")); err == nil {
+		return legacy, nil
+	}
+	return newDir, nil
+}
+
+// migrateLegacyConfigDir moves %APPDATA%/LiteV to %APPDATA%/MeowWatch
+// (v1.0.6 rename: Si wants clear distance from the LiteV codename).
+// Rename first; if that fails, copy file-by-file without overwriting
+// anything already at the target, verify the config landed, then
+// remove the legacy folder. Any failure leaves the legacy folder
+// untouched and ConfigDir keeps reporting it — the move is retried
+// next launch and data is never stranded.
+func migrateLegacyConfigDir() {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return
+	}
+	newDir := filepath.Join(base, "MeowWatch")
+	if _, err := os.Stat(filepath.Join(newDir, "config.json")); err == nil {
+		return // already on the new name
+	}
+	legacy := filepath.Join(base, "LiteV")
+	if _, err := os.Stat(filepath.Join(legacy, "config.json")); err != nil {
+		return // nothing to move
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return
+	}
+	if _, err := os.Stat(newDir); os.IsNotExist(err) {
+		if err := os.Rename(legacy, newDir); err == nil {
+			return
+		}
+	}
+	// Copy-merge fallback (target exists, or rename refused).
+	if err := copyDirMerge(legacy, newDir); err != nil {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(newDir, "config.json")); err != nil {
+		return
+	}
+	_ = os.RemoveAll(legacy)
+}
+
+// copyDirMerge copies every regular file from src into dst, skipping
+// files that already exist at the destination.
+func copyDirMerge(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		if _, err := os.Stat(target); err == nil {
+			return nil // never overwrite
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, in)
+		_ = out.Close()
+		return err
+	})
 }
 
 // OpenStore loads the config, seeding a fresh one on first run.
 func OpenStore() (*Store, error) {
+	migrateLegacyConfigDir()
 	dir, err := ConfigDir()
 	if err != nil {
 		return nil, err
@@ -367,16 +465,26 @@ func OpenStore() (*Store, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			s.cfg = seededConfig()
-			return s, s.saveLocked()
+			if err := s.saveLocked(); err != nil {
+				return nil, err
+			}
+			s.initHistory()
+			return s, nil
 		}
 		return nil, err
 	}
-	cfg := &Config{}
-	if err := json.Unmarshal(data, cfg); err != nil {
-		// Corrupt config: keep a backup and start fresh rather than crash.
+	cfg, derr := decodeConfigTolerant(data)
+	if derr != nil {
+		// Not even a JSON object: keep a backup and start fresh
+		// rather than crash. (A merely damaged FIELD no longer lands
+		// here — see decodeConfigTolerant.)
 		_ = os.WriteFile(s.path+".bad", data, 0o644)
 		s.cfg = seededConfig()
-		return s, s.saveLocked()
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
+		s.initHistory()
+		return s, nil
 	}
 	dirty := prepareConfig(cfg, data)
 	s.cfg = cfg
@@ -386,9 +494,105 @@ func OpenStore() (*Store, error) {
 	// prepareConfig 里归一化为 hot，下一次保存时一并消失。
 	removeStaleHomePicsDirs(dir)
 	if dirty {
-		return s, s.saveLocked()
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
 	}
+	s.initHistory()
 	return s, nil
+}
+
+// decodeConfigTolerant decodes config.json field by field (v1.0.6).
+// The old all-or-nothing Unmarshal meant one field with a wrong type
+// (a hand-edited playRate: "fast", a half-written file) condemned the
+// WHOLE config — sources, favorites and settings were silently reset
+// to factory. Now each top-level field, each settings field and each
+// list element is decoded on its own: a bad one is dropped, everything
+// else survives. Only input that is not a JSON object at all is an
+// error, and OpenStore keeps its old backup-and-reseed path for that.
+func decodeConfigTolerant(data []byte) (*Config, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, err
+	}
+	cfg := &Config{Settings: defaultSettings()}
+	if raw, ok := top["seedVersion"]; ok {
+		_ = json.Unmarshal(raw, &cfg.SeedVersion)
+	}
+	if raw, ok := top["subscriptions"]; ok {
+		cfg.Subscriptions = decodeListTolerant[Subscription](raw)
+	}
+	if raw, ok := top["sources"]; ok {
+		cfg.Sources = decodeListTolerant[Source](raw)
+	}
+	if raw, ok := top["favorites"]; ok {
+		cfg.Favorites = decodeListTolerant[FavItem](raw)
+	}
+	if raw, ok := top["settings"]; ok {
+		cfg.Settings = decodeSettingsTolerant(raw)
+		// homeShow is special: prepareConfig migrates the legacy
+		// doubanHot bool into it, and "" is its "not migrated yet"
+		// signal — the defaults' "hot" must not masquerade as a
+		// migrated value, or a doubanHot:false file would wrongly
+		// stay on the showcase. Restore the signal when the key is
+		// genuinely absent.
+		var sfields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &sfields); err == nil {
+			if _, present := sfields["homeShow"]; !present {
+				cfg.Settings.HomeShow = ""
+			}
+		}
+	}
+	return cfg, nil
+}
+
+// decodeListTolerant decodes a JSON array element by element, keeping
+// the elements that decode and dropping the ones that don't.
+func decodeListTolerant[T any](raw json.RawMessage) []T {
+	var raws []json.RawMessage
+	if err := json.Unmarshal(raw, &raws); err != nil {
+		return nil
+	}
+	out := make([]T, 0, len(raws))
+	for _, r := range raws {
+		var v T
+		if err := json.Unmarshal(r, &v); err == nil {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// decodeSettingsTolerant decodes the settings object field by field
+// over the defaults, so one mistyped value falls back to its default
+// instead of taking the whole settings block (or config) with it.
+func decodeSettingsTolerant(raw json.RawMessage) Settings {
+	st := defaultSettings()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return st
+	}
+	get := func(key string, dst any) {
+		if r, ok := fields[key]; ok {
+			_ = json.Unmarshal(r, dst)
+		}
+	}
+	get("themeColor", &st.ThemeColor)
+	get("customColor", &st.CustomColor)
+	get("dark", &st.Dark)
+	get("playRate", &st.PlayRate)
+	get("autoNext", &st.AutoNext)
+	get("skipIntro", &st.SkipIntro)
+	get("homeView", &st.HomeView)
+	get("homeShow", &st.HomeShow)
+	get("careMode", &st.CareMode)
+	get("careLevel", &st.CareLevel)
+	get("ambientGlow", &st.AmbientGlow)
+	get("devMode", &st.DevMode)
+	get("stealthMode", &st.StealthMode)
+	get("autoUpdate", &st.AutoUpdate)
+	get("historyDir", &st.HistoryDir)
+	return st
 }
 
 // removeStaleHomePicsDirs deletes the leftover picture directories

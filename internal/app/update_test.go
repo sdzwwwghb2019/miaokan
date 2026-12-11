@@ -54,8 +54,8 @@ func TestUpdateAvailable(t *testing.T) {
 		self string
 		want bool
 	}{
-		{"newer version", mk("1.0.6", other), self, true},
-		{"newer version, no self hash", mk("1.0.6", other), "", true},
+		{"newer version", mk("2.0.0", other), self, true},
+		{"newer version, no self hash", mk("2.0.0", other), "", true},
 		{"same version, different hash = hotfix", mk(Version, other), self, true},
 		{"same version, same hash", mk(Version, self), self, false},
 		{"same version, no self hash", mk(Version, other), "", false},

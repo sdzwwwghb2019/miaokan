@@ -10,8 +10,9 @@ import (
 // window/page title, the brand block's wordmark with the cat tile
 // (top bar then; the left sidebar's head since round 14), the
 // settings about block, and the banner-crop upload hint. Internals
-// (config dir %APPDATA%/LiteV, module name) deliberately keep the
-// LiteV codename — nothing here should "fix" those.
+// (module name, storage keys) keep the LiteV codename — nothing here
+// should "fix" those. (The config dir itself was renamed to
+// %APPDATA%/MeowWatch in v1.0.6, with automatic migration.)
 func TestBranding(t *testing.T) {
 	html, err := os.ReadFile("web/index.html")
 	if err != nil {

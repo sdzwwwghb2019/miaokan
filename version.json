@@ -1,17 +1,17 @@
 {
-  "version": "1.0.5",
-  "date": "2026-12-10",
-  "notes": "修复已知 bug。",
-  "size": 8074240,
-  "sha256": "89e4fc3da0553034a58dadb24de838e8bde030505f209b8d9dd638eafcb63bf5",
+  "version": "1.0.6",
+  "date": "2026-12-11",
+  "notes": "新增观看历史（本地记录，继续观看更稳，保存位置可改）；播放出错自动换线；修复已知 bug。",
+  "size": 8140288,
+  "sha256": "cb8292b9e8a5dbf8c91d076fe415c6df8ada29ae236edf91b51160a85498c483",
   "downloads": [
     {
       "source": "github",
-      "url": "https://github.com/sdzwwwghb2019/miaokan/releases/download/V1.0.5/MeowWatch.exe"
+      "url": "https://github.com/sdzwwwghb2019/miaokan/releases/download/V1.0.6/MeowWatch.exe"
     },
     {
       "source": "gitee",
-      "url": "https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.5/MeowWatch.exe"
+      "url": "https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.6/MeowWatch.exe"
     }
   ]
 }

@@ -32,7 +32,7 @@ import (
 
 // Version is the running build's version. Releases bump it; the check
 // compares it against the manifest with compareVersions.
-var Version = "1.0.5"
+var Version = "1.0.6"
 
 // RelaunchArg marks a process started by the updater's swap: it is
 // the legitimate successor, so the single-instance claim (see main)

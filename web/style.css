@@ -142,6 +142,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
 
 #content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #titlebar {
+  position: relative;
   flex: none; height: 52px; display: flex; align-items: center; gap: var(--s3);
   padding-left: var(--s3);
   border-bottom: 1px solid var(--border);
@@ -152,8 +153,25 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
 #searchForm input { width: 300px; }
 
 /* window controls — plain glyphs on transparent ground; only the
-   close button earns a color, and only on hover (Windows habit) */
-.win-controls { display: flex; align-self: stretch; }
+   close button earns a color, and only on hover (Windows habit).
+   Pinned to the WINDOW's top-right corner (position: fixed, not
+   absolute-in-titlebar): the sidebar is a fixed 216px wide, so a
+   window shrunk below that pushes the whole content column — and
+   anything anchored to it — off the right edge (Si's first v1.0.6
+   test: close button gone at icon-rail width). Fixed to the
+   viewport, the buttons ride the window itself. The window may
+   shrink without limit (Si's call — a minimum size feels unfree),
+   and the buttons must never be the price of that freedom. As the
+   window narrows, minimize/maximize step aside first and the close
+   button stays, Kazumi-style. */
+.win-controls {
+  position: fixed; right: 0; top: 0; height: 52px;
+  display: flex; z-index: 60;
+}
+@media (max-width: 620px) {
+  #winMinBtn, #winMaxBtn { display: none; }
+  #searchForm input { width: 130px; }
+}
 .win-btn {
   width: 46px; height: 100%; padding: 0; border: none; border-radius: 0;
   background: transparent; color: var(--text);
@@ -227,6 +245,17 @@ main {
 .card .poster .rem {
   background: rgba(0,0,0,.65); border-radius: 6px; padding: 1px 6px; font-size: 11px;
 }
+/* history card delete chip (v1.0.6): quiet until the card is hovered */
+.card .poster { position: relative; }
+.hist-del {
+  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px;
+  padding: 0; border: none; border-radius: 50%;
+  background: rgba(0,0,0,.65); color: #fff; font-size: 12px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .15s var(--ease);
+}
+.card:hover .hist-del, .hist-del:focus-visible { opacity: 1; }
+.hist-del:hover { background: #e81123; filter: none; }
 .card .poster.noimg { align-items: center; justify-content: center; color: var(--muted); font-size: 13px; text-align: center; }
 .card .name { margin-top: var(--s2); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

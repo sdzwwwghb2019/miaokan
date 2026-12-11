@@ -22,33 +22,47 @@ import (
 )
 
 // webViewDataPath pins the WebView2 profile (browser cache, cookies,
-// and the localStorage that backs 继续观看/续播) to the OS cache area,
-// %LOCALAPPDATA%\LiteV\WebView2. The library default instead drops a
-// folder named after the exe straight into %APPDATA% — browser cache
-// sitting in the config area, plus a brand-new folder for every
-// renamed exe. The config dir (%APPDATA%\LiteV) holds user data only.
+// localStorage) to the OS cache area, %LOCALAPPDATA%\MeowWatch\
+// WebView2. The library default instead drops a folder named after
+// the exe straight into %APPDATA% — browser cache sitting in the
+// config area, plus a brand-new folder for every renamed exe.
 //
-// A profile left at the legacy default location is moved over on
-// first run, so existing users keep their localStorage. If the move
-// fails (profile locked by another instance, cross-volume error),
-// the legacy path is used for this launch and the move is retried
-// next time — the profile is never abandoned mid-flight.
+// A profile left at a legacy location is moved over on first run, so
+// existing users keep their localStorage. Legacy spots, newest
+// first: the v1.0.5-era pinned path (%LOCALAPPDATA%\LiteV\WebView2,
+// pre-rename) and the library default (%APPDATA%\<exe name>). If a
+// move fails (profile locked by another instance, cross-volume
+// error), the legacy path is used for this launch and the move is
+// retried next time — the profile is never abandoned mid-flight.
 func webViewDataPath() string {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil || cacheDir == "" {
 		return "" // library default; better than not opening at all
 	}
-	newPath := filepath.Join(cacheDir, "LiteV", "WebView2")
+	newPath := filepath.Join(cacheDir, "MeowWatch", "WebView2")
 	if _, err := os.Stat(newPath); err == nil {
 		return newPath
 	}
-	legacy := legacyWebViewProfilePath()
-	if legacy == "" {
-		return newPath
+	candidates := []string{
+		filepath.Join(cacheDir, "LiteV", "WebView2"),
+		legacyWebViewProfilePath(),
 	}
-	if _, err := os.Stat(legacy); err != nil {
-		return newPath
+	for _, legacy := range candidates {
+		if legacy == "" || legacy == newPath {
+			continue
+		}
+		if _, err := os.Stat(legacy); err != nil {
+			continue
+		}
+		return migrateProfileDir(legacy, newPath)
 	}
+	return newPath
+}
+
+// migrateProfileDir moves a legacy WebView2 profile to its new home:
+// rename when possible, a staged copy otherwise. Returns the path to
+// use for this launch (the legacy one when the move could not land).
+func migrateProfileDir(legacy, newPath string) string {
 	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
 		return legacy
 	}
@@ -238,6 +252,14 @@ func runApp(url string) {
 	})
 	_ = w.Bind("litevImportConfig", func() (string, error) {
 		return importConfigViaDialog(hwnd, url)
+	})
+
+	// 观看历史保存位置（v1.0.6）：原生文件夹选择框。取消返回 ""，
+	// 页面保持原样；选中的路径回给页面，由页面走 /api/history/dir
+	// 落盘（校验、合并、写测试都在后端，这里只负责弹窗）。
+	_ = w.Bind("litevPickFolder", func() string {
+		path, _ := pickFolderDialog(hwnd, "选一个存放观看历史的文件夹")
+		return path
 	})
 
 	w.Navigate(url)
@@ -885,6 +907,77 @@ func showFileDialog(hwnd uintptr, save bool, title string, filter []uint16, defN
 		return "", false, nil // user cancelled — stay silent
 	}
 	return syscall.UTF16ToString(buf), true, nil
+}
+
+// --- 文件夹选择框（v1.0.6，观看历史保存位置） ----------------------------------
+//
+// SHBrowseForFolder is the plain-function way to ask for a folder —
+// no COM vtable plumbing, just two shell32 calls, in the same spirit
+// as the comdlg32 file dialogs above. The dialog is the classic tree
+// picker (with an edit box and the newer resizable style); dated
+// looks, but it only ever appears when the user goes to move their
+// history folder.
+
+var (
+	procSHBrowseForFolder   = shell32.NewProc("SHBrowseForFolderW")
+	procSHGetPathFromIDList = shell32.NewProc("SHGetPathFromIDListW")
+)
+
+const (
+	bifReturnOnlyFSDirs = 0x0001
+	bifNewDialogStyle   = 0x0040
+	bifEditBox          = 0x0010
+)
+
+// browseInfoW mirrors Win32 BROWSEINFOW (64-bit layout).
+type browseInfoW struct {
+	hwndOwner      uintptr
+	pidlRoot       uintptr
+	pszDisplayName *uint16
+	lpszTitle      *uint16
+	ulFlags        uint32
+	lpfn           uintptr
+	lParam         uintptr
+	iImage         int32
+	_pad           int32
+}
+
+// pickFolderDialog shows the folder picker. ok=false means the user
+// cancelled (not an error) or the machinery failed — the page treats
+// both the same: nothing changes.
+func pickFolderDialog(hwnd uintptr, title string) (path string, ok bool) {
+	defer func() {
+		if recover() != nil {
+			path, ok = "", false
+		}
+	}()
+	if err := procSHBrowseForFolder.Find(); err != nil {
+		return "", false
+	}
+	if err := procSHGetPathFromIDList.Find(); err != nil {
+		return "", false
+	}
+	titlePtr, err := syscall.UTF16PtrFromString(title)
+	if err != nil {
+		return "", false
+	}
+	nameBuf := make([]uint16, 260)
+	bi := browseInfoW{
+		hwndOwner:      hwnd,
+		pszDisplayName: &nameBuf[0],
+		lpszTitle:      titlePtr,
+		ulFlags:        bifReturnOnlyFSDirs | bifNewDialogStyle | bifEditBox,
+	}
+	pidl, _, _ := procSHBrowseForFolder.Call(uintptr(unsafe.Pointer(&bi)))
+	if pidl == 0 {
+		return "", false // cancelled
+	}
+	pathBuf := make([]uint16, 260)
+	r, _, _ := procSHGetPathFromIDList.Call(pidl, uintptr(unsafe.Pointer(&pathBuf[0])))
+	if r == 0 {
+		return "", false
+	}
+	return syscall.UTF16ToString(pathBuf), true
 }
 
 // fetchBackupZip pulls the export zip from the local server.

@@ -57,21 +57,21 @@ func TestIntegratedChrome(t *testing.T) {
 		t.Error("sidebar should open with the brand block and carry the main nav")
 	}
 	prev := -1
-	for _, nav := range []string{"home", "browse", "favorites", "sources", "settings"} {
+	for _, nav := range []string{"home", "browse", "favorites", "history", "sources", "settings"} {
 		at := strings.Index(sidebar, `data-nav="`+nav+`"`)
 		if at < 0 {
 			t.Errorf("sidebar nav should include %s", nav)
 			continue
 		}
 		if at < prev {
-			t.Errorf("sidebar nav order broken at %s （首页/分类/收藏/源管理/设置）", nav)
+			t.Errorf("sidebar nav order broken at %s （首页/分类/收藏/历史/源管理/设置）", nav)
 		}
 		prev = at
 	}
-	if n := strings.Count(sidebar, `class="nav-ico"`); n != 5 {
-		t.Errorf("each nav item should carry an icon (nav-ico), got %d of 5", n)
+	if n := strings.Count(sidebar, `class="nav-ico"`); n != 6 {
+		t.Errorf("each nav item should carry an icon (nav-ico), got %d of 6", n)
 	}
-	for _, label := range []string{"首页", "分类", "收藏", "源管理", "设置"} {
+	for _, label := range []string{"首页", "分类", "收藏", "历史", "源管理", "设置"} {
 		if !strings.Contains(sidebar, `<span class="nav-label">`+label+`</span>`) {
 			t.Errorf("nav item should carry the label %s", label)
 		}
