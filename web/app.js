@@ -280,6 +280,24 @@ function renderHome() {
       const card = makeCard(item, { name: e.srcName, url: e.src }).cloneNode(true);
       card.querySelector('.sub').textContent = `看到 ${Math.floor(e.pos / 60)} 分钟 · ${srcDisplayName({ url: e.src, name: e.srcName })}`;
       card.addEventListener('click', () => openDetail({ name: e.srcName, url: e.src }, e.id, { line: e.line, ep: e.ep, pos: e.pos }));
+      // 海报右上角 ✕：不想看/看完了直接关掉这条（与历史页同一个删除
+      // 按钮、同一个接口——继续观看本就派生自历史，删了两边一起消失）。
+      const del = document.createElement('button');
+      del.className = 'hist-del';
+      del.type = 'button';
+      del.textContent = '✕';
+      del.title = '关掉这条';
+      del.setAttribute('aria-label', '关掉这条');
+      del.addEventListener('click', async ev => {
+        ev.stopPropagation();
+        try {
+          const d = await apiPost('/api/history/remove', { sourceUrl: e.src, vodId: e.id });
+          historyEntries = d.entries || [];
+          renderHome();
+          renderHistory();
+        } catch { toast('没关掉，再试一次吧'); }
+      });
+      card.querySelector('.poster').appendChild(del);
       grid.appendChild(card);
     });
   } else {
