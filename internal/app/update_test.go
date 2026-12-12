@@ -45,8 +45,11 @@ func TestCompareVersions(t *testing.T) {
 func TestUpdateAvailable(t *testing.T) {
 	self := sha256Hex([]byte("self"))
 	other := sha256Hex([]byte("other"))
-	mk := func(version, sha string) *Manifest {
-		return &Manifest{Version: version, SHA256: sha}
+	oldDate := BuildDate
+	BuildDate = "2026-12-12"
+	defer func() { BuildDate = oldDate }()
+	mk := func(version, date, sha string) *Manifest {
+		return &Manifest{Version: version, Date: date, SHA256: sha}
 	}
 	cases := []struct {
 		name string
@@ -54,12 +57,18 @@ func TestUpdateAvailable(t *testing.T) {
 		self string
 		want bool
 	}{
-		{"newer version", mk("2.0.0", other), self, true},
-		{"newer version, no self hash", mk("2.0.0", other), "", true},
-		{"same version, different hash = hotfix", mk(Version, other), self, true},
-		{"same version, same hash", mk(Version, self), self, false},
-		{"same version, no self hash", mk(Version, other), "", false},
-		{"older version", mk("1.0.4", other), self, false},
+		{"newer version", mk("2.0.0", "2026-12-01", other), self, true},
+		{"newer version, no self hash", mk("2.0.0", "", other), "", true},
+		{"same version, later date, different hash = hotfix", mk(Version, "2026-12-13", other), self, true},
+		{"same version, later date, same hash", mk(Version, "2026-12-13", self), self, false},
+		{"same version, later date, no self hash", mk(Version, "2026-12-13", other), "", false},
+		// The 2026-12-12 loop: a lagging mirror serves yesterday's
+		// manifest to today's build; hash differs but it is older.
+		{"same version, earlier date, different hash = stale mirror", mk(Version, "2026-12-11", other), self, false},
+		{"same version, same date, different hash", mk(Version, "2026-12-12", other), self, false},
+		{"same version, no date, different hash", mk(Version, "", other), self, false},
+		{"same version, garbage date, different hash", mk(Version, "soon", other), self, false},
+		{"older version, later date", mk("1.0.4", "2027-01-01", other), self, false},
 		{"nil manifest", nil, self, false},
 	}
 	for _, c := range cases {
