@@ -47,6 +47,9 @@ type VodItem struct {
 	Content  string `json:"vod_content"`
 	PlayFrom string `json:"vod_play_from"`
 	PlayURL  string `json:"vod_play_url"`
+	// Relevance is set only by aggregated search (see search_relevance.go):
+	// 1 exact, 2 prefix, 3 contains, 4 fuzzy. Absent elsewhere.
+	Relevance int `json:"relevance,omitempty"`
 }
 
 // Episode is one playable entry inside a play line.
@@ -253,7 +256,11 @@ type SearchGroup struct {
 
 // AggregateSearch fans a search out to all sources in parallel, each with
 // its own timeout; failures are reported per group instead of failing all.
-func (c *CMSClient) AggregateSearch(ctx context.Context, sources []Source, keyword string, perSourceTimeout time.Duration, onStatus func(url string, ok bool)) []SearchGroup {
+// Results are relevance-ranked and zero-relevance junk dropped (some
+// sources ignore the keyword and return their latest list); fallback is
+// true when filtering would have emptied everything and raw results are
+// returned instead. See rankSearchGroups.
+func (c *CMSClient) AggregateSearch(ctx context.Context, sources []Source, keyword string, perSourceTimeout time.Duration, onStatus func(url string, ok bool)) ([]SearchGroup, bool) {
 	groups := make([]SearchGroup, len(sources))
 	type result struct {
 		idx int
@@ -293,7 +300,7 @@ func (c *CMSClient) AggregateSearch(ctx context.Context, sources []Source, keywo
 		r := <-ch
 		groups[r.idx] = r.g
 	}
-	return groups
+	return rankSearchGroups(groups, keyword)
 }
 
 // FetchSubscription downloads and parses a subscription JSON. Accepted

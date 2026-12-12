@@ -5,6 +5,12 @@
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 
+/* Android 壳加载时带 ?platform=android。平台能力只认这个明确标记，
+   不按窗口宽度猜：桌面把窗口缩窄时，摸鱼模式等桌面功能保持原样。
+   手机版不做摸鱼模式——开发模式解锁和设置面板在 Android 上都关闭。 */
+const IS_ANDROID = new URLSearchParams(window.location.search).get('platform') === 'android';
+if (IS_ANDROID) document.body.classList.add('platform-android');
+
 /* 主题预设（Kazumi 式）：每个预设只给一个主色，整窗的底色、面板、
    输入框都由 CSS 用 color-mix 从主色派生（见 style.css），所以换主题
    是整个窗口换肤，不只是按钮变色；自定义颜色走同一套派生。 */
@@ -97,7 +103,7 @@ function applySettings() {
   $$('#careLevels button').forEach(b => b.classList.toggle('active', b.dataset.level === lvl));
   const careHint = $('#careLevelHint');
   if (careHint) careHint.textContent = CARE_LEVEL_HINTS[lvl];
-  document.body.classList.toggle('stealth', !!settings.stealthMode);
+  document.body.classList.toggle('stealth', !IS_ANDROID && !!settings.stealthMode);
   syncFrameDark();
   syncStealth();
 }
@@ -112,12 +118,14 @@ window.addEventListener('load', syncFrameDark);
 /* 摸鱼模式 (round 25)：把开关状态报给宿主，宿主据此注册/注销老板键
    全局热键——跟 syncFrameDark 同一个套路。无绑定时静悄悄跳过。 */
 function syncStealth() {
-  if (typeof window.litevSetStealth !== 'function' || !settings) return;
+  if (IS_ANDROID || typeof window.litevSetStealth !== 'function' || !settings) return;
   try { window.litevSetStealth(!!settings.stealthMode); } catch { /* 老板键跟不上也没关系 */ }
 }
 window.addEventListener('load', syncStealth);
 async function saveSettings(patch) {
+  if (IS_ANDROID) patch = Object.assign({}, patch, { devMode: false, stealthMode: false });
   settings = Object.assign({}, settings, patch);
+  if (IS_ANDROID) { settings.devMode = false; settings.stealthMode = false; }
   applySettings();
   await apiPost('/api/settings', settings);
 }
@@ -130,6 +138,7 @@ function showView(name) {
   $$('#mainNav button').forEach(b => b.classList.toggle('active', b.dataset.nav === name));
   // 播放页把左边栏收成纯图标，给视频让地方；其他页恢复整行。
   $('#shell').classList.toggle('play-view', name === 'play');
+  document.body.classList.toggle('view-play-active', name === 'play');
   if (name !== 'play') {
     stopPlayback();
     if (fsOn) setFullscreen(false); // 离开播放页就把全屏两层一起收了
@@ -151,7 +160,7 @@ $('#logoHome').addEventListener('click', () => { renderHome(); showView('home');
    （round 26 补的：解锁不再是单行道，关掉后连摸鱼一起收起）。 */
 let logoClicks = 0, logoClickTimer = 0;
 $('#logoHome').addEventListener('click', () => {
-  if (!settings) return;
+  if (IS_ANDROID || !settings) return;
   logoClicks++;
   clearTimeout(logoClickTimer);
   logoClickTimer = setTimeout(() => { logoClicks = 0; }, 2500);
@@ -445,16 +454,25 @@ async function doSearch(kw) {
     strip.className = 'status-strip';
     const grid = document.createElement('div');
     grid.className = 'grid';
-    let any = false;
+    // 后端已按相关性分档（1 完全一致 / 2 开头命中 / 3 包含 / 4 相近），
+    // 这里把各源结果摊平后按档位稳定排序：精确命中永远排最前，
+    // 同档保持源顺序，用户仍可自己挑源（不去重）。
+    const flat = [];
     (data.groups || []).forEach(g => {
       if (g.status === 'fail') strip.appendChild(statusChip(srcDisplayName(g.source) + ' 无响应'));
       else if (g.status === 'empty') strip.appendChild(statusChip(srcDisplayName(g.source) + ' 暂无内容'));
-      (g.items || []).forEach(it => {
-        any = true;
-        grid.appendChild(makeCard(it, g.source));
-      });
+      (g.items || []).forEach(it => flat.push({ it, source: g.source, seq: flat.length }));
     });
+    flat.sort((a, b) => ((a.it.relevance || 4) - (b.it.relevance || 4)) || (a.seq - b.seq));
+    flat.forEach(x => grid.appendChild(makeCard(x.it, x.source)));
+    const any = flat.length > 0;
     if (strip.children.length) box.appendChild(strip);
+    if (data.fallback && any) {
+      const n = document.createElement('div');
+      n.className = 'search-notice';
+      n.textContent = '没找到名字对得上的，下面是各源返回的结果，可能用了别名';
+      box.appendChild(n);
+    }
     if (any) {
       box.appendChild(grid);
     } else {
@@ -992,7 +1010,8 @@ function renderPlaySide() {
   // 按钮。单线路＋孤集（典型如电影）时两边都空，整个侧栏藏掉，视频
   // 贴满整行——留一个 300px 的空框在右边太难看（Si 2026-12-08）。
   const sideEmpty = !multiLine && kind === 'single';
-  document.querySelector('.play-side')?.classList.toggle('hidden', sideEmpty);
+  var playSideEl = document.querySelector('.play-side');
+  if (playSideEl) playSideEl.classList.toggle('hidden', sideEmpty);
   if (kind === 'quality') {
     const lab = document.createElement('div');
     lab.className = 'side-label';
@@ -1048,10 +1067,12 @@ window.addEventListener('beforeunload', () => { if (playCtx) saveResume(video.cu
 let idleTimer = null;
 function armIdleFade() {
   clearTimeout(idleTimer);
-  document.querySelector('.play-layout')?.classList.remove('idle');
+  var playLayoutEl = document.querySelector('.play-layout');
+  if (playLayoutEl) playLayoutEl.classList.remove('idle');
   idleTimer = setTimeout(() => {
     if (playCtx && !video.paused && !video.ended) {
-      document.querySelector('.play-layout')?.classList.add('idle');
+      var playLayoutEl2 = document.querySelector('.play-layout');
+      if (playLayoutEl2) playLayoutEl2.classList.add('idle');
     }
   }, 2600);
 }
@@ -1060,7 +1081,8 @@ document.addEventListener('mousemove', () => {
 });
 video.addEventListener('pause', () => {
   clearTimeout(idleTimer);
-  document.querySelector('.play-layout')?.classList.remove('idle');
+  var playLayoutEl = document.querySelector('.play-layout');
+  if (playLayoutEl) playLayoutEl.classList.remove('idle');
 });
 video.addEventListener('play', armIdleFade);
 
@@ -1145,7 +1167,8 @@ function syncFSUI() {
     armIdleFade();
   } else {
     clearTimeout(idleTimer);
-    document.querySelector('.play-layout')?.classList.remove('idle');
+    var playLayoutEl = document.querySelector('.play-layout');
+  if (playLayoutEl) playLayoutEl.classList.remove('idle');
   }
 }
 async function setFullscreen(on) {
@@ -1153,6 +1176,12 @@ async function setFullscreen(on) {
   if (on === fsOn) { syncFSUI(); return; }
   fsOn = on; // set state first: events fired by the calls below see it settled
   let hostHandled = false;
+  if (IS_ANDROID && window.MeowWatchAndroid) {
+    // 安卓壳接管方向+沉浸式系统栏；WebView 里 requestFullscreen
+    // 没有宿主接应，只会留下一圈黑边和状态栏（test3 真机反馈）。
+    try { window.MeowWatchAndroid.setFullscreen(on); hostHandled = true; }
+    catch { /* 桥失灵就落回原生全屏 */ }
+  }
   if (typeof window.litevToggleFullscreen === 'function') {
     try { await window.litevToggleFullscreen(on); hostHandled = true; }
     catch { /* 绑定失灵就落回原生全屏 */ }
@@ -1167,6 +1196,7 @@ async function setFullscreen(on) {
   syncFSUI();
 }
 function toggleFullscreen() { setFullscreen(!fsOn); }
+window.meowSetFullscreen = setFullscreen; // 安卓返回键先退全屏走这里
 function togglePlay() {
   if (video.paused || video.ended) {
     const p = video.play();
@@ -1283,7 +1313,8 @@ function syncPlayerBar() {
   }
   pbTime.textContent = fmtTime(t) + ' / ' + fmtTime(d);
   $('#pbPlay').innerHTML = (video.paused || video.ended) ? svgPlayIcon : svgPauseIcon;
-  document.querySelector('.video-wrap')?.classList.toggle('paused', video.paused || video.ended);
+  var videoWrapEl = document.querySelector('.video-wrap');
+  if (videoWrapEl) videoWrapEl.classList.toggle('paused', video.paused || video.ended);
 }
 video.addEventListener('timeupdate', syncPlayerBar);
 video.addEventListener('loadedmetadata', syncPlayerBar);
@@ -1300,6 +1331,14 @@ $('#pbFs').addEventListener('click', toggleFullscreen);
    自制迷你模式。 */
 $('#pbPip').addEventListener('click', async e => {
   e.currentTarget.blur();
+  if (IS_ANDROID && window.MeowWatchAndroid) {
+    // Android WebView 不支持 HTML5 PiP，走原生画中画（壳层桥）。
+    try {
+      if (window.MeowWatchAndroid.enterPip()) return;
+    } catch { /* 落到下面报不支持 */ }
+    $('#playMsg').textContent = '这台设备不支持画中画';
+    return;
+  }
   const v = $('#video');
   try {
     if (document.pictureInPictureElement) await document.exitPictureInPicture();
@@ -1585,6 +1624,7 @@ $('#importConfirm').addEventListener('click', async () => {
 async function reinitAfterImport() {
   try {
     settings = await api('/api/settings');
+    if (IS_ANDROID) { settings.devMode = false; settings.stealthMode = false; }
     applySettings();
     await refreshStoreCache();
     await loadHistory();
@@ -1700,13 +1740,13 @@ function renderSettingsPage() {
   $('#customColor').value = settings.customColor || '#7c6cf0';
   $('#darkChk').checked = !!settings.dark;
   $('#ambientChk').checked = settings.ambientGlow !== false;
-  $('#stealthPanel').classList.toggle('hidden', !settings.devMode);
-  $('#stealthChk').checked = !!settings.stealthMode;
+  $('#stealthPanel').classList.toggle('hidden', IS_ANDROID || !settings.devMode);
+  $('#stealthChk').checked = !IS_ANDROID && !!settings.stealthMode;
   $('#autoUpdateChk').checked = settings.autoUpdate !== false;
   if (updInfo) $('#setVersion').textContent = '当前版本 v' + updInfo.current;
   // 自动检查关着的时候，进设置页也不能把更新窗弹出来（v1.0.6 修）：
   // 这里的兜底检查只在自动检查开着、且启动时还没查成时才补查。
-  else if (!updTried && settings.autoUpdate !== false) { updTried = true; checkUpdate(false); }
+  else if (!IS_ANDROID && !updTried && settings.autoUpdate !== false) { updTried = true; checkUpdate(false); }
   refreshHistoryDirUI();
   writeSettingsForm(settings);
   if (draft) writeSettingsForm(draft);
@@ -1731,7 +1771,10 @@ $('#devModeOffBtn').addEventListener('click', () => {
 });
 
 /* ---------- 观看历史保存位置 (v1.0.6) ---------- */
+/* 手机上改保存位置不方便（没有文件夹选择器），Android 端整块隐藏，
+   历史照常存在应用私有目录；桌面版保持原样。 */
 async function refreshHistoryDirUI() {
+  if (IS_ANDROID) return;
   const el = $('#historyDirText');
   if (!el) return;
   try {
@@ -1758,6 +1801,7 @@ async function setHistoryDir(dir) {
   }
 }
 $('#pickHistoryDirBtn').addEventListener('click', async () => {
+  if (IS_ANDROID) return;
   if (typeof window.litevPickFolder !== 'function') {
     toast('这个环境里没法弹窗选文件夹');
     return;
@@ -1766,7 +1810,7 @@ $('#pickHistoryDirBtn').addEventListener('click', async () => {
   try { path = await window.litevPickFolder(); } catch { path = ''; }
   if (path) setHistoryDir(path); // 取消选择就什么都不变
 });
-$('#resetHistoryDirBtn').addEventListener('click', () => setHistoryDir(''));
+$('#resetHistoryDirBtn').addEventListener('click', () => { if (!IS_ANDROID) setHistoryDir(''); });
 
 /* ---------- 在线更新 (round 27) ----------
    启动后（或打开设置时）静默查一次版本清单：有新版才弹窗，查不到
@@ -1776,6 +1820,10 @@ let updInfo = null, updTried = false, updPollTimer = 0;
 const UPD_SOURCE_LABELS = { github: 'GitHub', gitee: '国内镜像（Gitee）' };
 
 async function checkUpdate(manual) {
+  if (IS_ANDROID) {
+    if (manual) toast('安卓版更新通道还没开通');
+    return null;
+  }
   let data;
   try {
     data = await api('/api/update/check' + (manual ? '?force=1' : ''));
@@ -1884,7 +1932,8 @@ $('#updNoAuto').addEventListener('change', e => {
 });
 $('#autoUpdateChk').addEventListener('change', e => saveSettings({ autoUpdate: e.target.checked }).catch(() => {}));
 $('#checkUpdateBtn').addEventListener('click', () => checkUpdate(true));
-$('#officialSiteBtn')?.addEventListener('click', () => {
+var officialSiteBtn = $('#officialSiteBtn');
+if (officialSiteBtn) officialSiteBtn.addEventListener('click', () => {
   if (typeof window.litevOpenOfficialSite === 'function') {
     try { window.litevOpenOfficialSite(); } catch { /* 打不开就算了 */ }
   }
@@ -1924,6 +1973,7 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
 (async function boot() {
   try {
     settings = await api('/api/settings');
+    if (IS_ANDROID) { settings.devMode = false; settings.stealthMode = false; }
     applySettings();
     await refreshStoreCache();
     await loadHistory();
@@ -1941,5 +1991,5 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
   else showView('home');
   // 在线更新 (round 27)：开着自动检查就启动 3 秒后悄悄查一次，
   // 有新版才弹窗，查不到就当无事发生。
-  if (settings.autoUpdate !== false) { updTried = true; setTimeout(() => checkUpdate(false), 3000); }
+  if (!IS_ANDROID && settings.autoUpdate !== false) { updTried = true; setTimeout(() => checkUpdate(false), 3000); }
 })();

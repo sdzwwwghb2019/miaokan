@@ -46,6 +46,26 @@ html[data-theme="light"] {
   --shadow-card: 0 10px 28px rgba(30, 30, 60, .14);
   --shadow-pop: 0 18px 50px rgba(30, 30, 60, .22);
 }
+/* 老内核兜底 (Android 盒子 WebView 多随 ROM 冻结，Chrome 83 代没有
+   color-mix)：变量的 color-mix 值在老内核里代入后整条声明失效、
+   底色会塌，所以给同一批变量备一份纯色近似值。@supports 把这块
+   只喂给不支持 color-mix 的内核，现代浏览器完全看不见，主题派生
+   逻辑不变。代价：老内核上换主题色时底色不跟染（按钮走
+   --accent-fill: var(--accent) 仍跟色），可接受的降级。 */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root {
+    --accent-soft: rgba(124, 108, 240, .16);
+    --accent-fill: var(--accent);
+  }
+  html[data-theme="dark"] {
+    --bg: #12111c; --bg2: #181724; --panel: #1b1a28; --border: #2a2840;
+    --input-bg: #211f30; --bar-bg: rgba(24, 23, 36, .78);
+  }
+  html[data-theme="light"] {
+    --bg: #f2f0f9; --bg2: #fbfbfe; --panel: #fbfbfe; --border: #d6d3e7;
+    --input-bg: #eceaf6; --bar-bg: rgba(251, 251, 254, .8);
+  }
+}
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
@@ -105,6 +125,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
 #sidebar {
   width: 216px; flex: none; display: flex; flex-direction: column;
   padding: var(--s3) var(--s2) var(--s2);
+  background: var(--bar-bg);
   background:
     linear-gradient(180deg,
       color-mix(in srgb, var(--accent) 15%, transparent),
@@ -130,7 +151,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
   background: transparent; color: var(--muted); font-weight: 500; text-align: left;
   padding: 9px var(--s2); border-radius: var(--r-s); font-size: 14px;
 }
-#mainNav button:hover { color: var(--text); filter: none; background: color-mix(in srgb, var(--text) 6%, transparent); }
+#mainNav button:hover { color: var(--text); filter: none; background: rgba(140, 140, 165, .10); background: color-mix(in srgb, var(--text) 6%, transparent); }
 #mainNav button.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 #mainNav button.active .nav-ico { color: var(--accent); }
 .nav-ico {
@@ -140,7 +161,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
 }
 .sidebar-foot { margin-top: auto; padding-top: var(--s3); }
 
-#content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #titlebar {
   position: relative;
   flex: none; height: 52px; display: flex; align-items: center; gap: var(--s3);
@@ -182,8 +203,8 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
   fill: none; stroke: currentColor; stroke-width: 1.1;
   stroke-linecap: round; stroke-linejoin: round;
 }
-.win-btn:hover { background: color-mix(in srgb, var(--text) 9%, transparent); filter: none; }
-.win-btn:active { background: color-mix(in srgb, var(--text) 14%, transparent); filter: none; }
+.win-btn:hover { background: rgba(140, 140, 165, .14); background: color-mix(in srgb, var(--text) 9%, transparent); filter: none; }
+.win-btn:active { background: rgba(140, 140, 165, .20); background: color-mix(in srgb, var(--text) 14%, transparent); filter: none; }
 .win-close:hover { background: #e81123; color: #fff; }
 .win-close:active { background: #c50f1f; color: #fff; }
 #winMaxBtn .ico-restore { display: none; }
@@ -210,22 +231,26 @@ body.no-host-chrome .win-controls { display: none; }
 }
 .care-btn svg { width: 21px; height: 21px; display: block; flex: none; }
 .care-btn .heart-path {
+  fill: rgba(229, 72, 77, .14);
   fill: color-mix(in srgb, #e5484d 14%, transparent);
   stroke: #e5484d; stroke-width: 1.6; stroke-linejoin: round;
   transition: fill .18s var(--ease), stroke .18s var(--ease);
 }
-.care-btn:hover { filter: none; color: var(--text); background: color-mix(in srgb, #e5484d 10%, transparent); }
+.care-btn:hover { filter: none; color: var(--text); background: rgba(229, 72, 77, .10); background: color-mix(in srgb, #e5484d 10%, transparent); }
 .care-btn[aria-pressed="true"] { filter: drop-shadow(0 0 5px rgba(255, 122, 162, .55)); }
 .care-btn[aria-pressed="true"] .heart-path { fill: #ff7aa2; stroke: #ff7aa2; }
 .care-btn[aria-pressed="true"]:hover {
   filter: brightness(1.07) drop-shadow(0 0 6px rgba(255, 122, 162, .65));
+  background: rgba(255, 122, 162, .12);
   background: color-mix(in srgb, #ff7aa2 12%, transparent);
 }
 
 main {
-  flex: 1; overflow-y: auto; width: 100%; max-width: 1440px; margin: 0 auto;
+  flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 1440px; margin: 0 auto;
   padding: var(--s3) var(--s4) 48px;
   scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  touch-action: pan-y; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .view:not(.hidden) { animation: viewIn .18s var(--ease); }
 @keyframes viewIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -241,7 +266,7 @@ main {
   transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
 }
 .card:hover { transform: translateY(-2px); }
-.card:hover .poster { border-color: color-mix(in srgb, var(--accent), transparent 40%); box-shadow: var(--shadow-card); }
+.card:hover .poster { border-color: var(--accent); border-color: color-mix(in srgb, var(--accent), transparent 40%); box-shadow: var(--shadow-card); }
 .card .poster .rem {
   background: rgba(0,0,0,.65); border-radius: 6px; padding: 1px 6px; font-size: 11px;
 }
@@ -269,6 +294,8 @@ main {
   font-size: 11px; color: var(--muted); background: var(--input-bg);
   border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px;
 }
+/* search fallback: nothing matched by name, raw results shown with notice */
+.search-notice { color: var(--muted); font-size: 12px; margin: 0 0 var(--s3); }
 
 /* browse */
 .toolbar { display: flex; gap: var(--s3); align-items: center; margin: var(--s3) 0 var(--s2); }
@@ -285,7 +312,7 @@ main {
 .back-btn:hover { color: var(--accent); filter: none; }
 .detail-head { display: flex; gap: var(--s4); margin-top: var(--s2); }
 .detail-head .poster {
-  width: 190px; aspect-ratio: 2/3; border-radius: var(--r-m); background: var(--bg2);
+  width: 190px; height: 285px; aspect-ratio: 2/3; border-radius: var(--r-m); background: var(--bg2);
   background-size: cover; background-position: center; border: 1px solid var(--border); flex: none;
   box-shadow: var(--shadow-card);
 }
@@ -448,7 +475,7 @@ html.care .about-cat { width: 108px; height: 108px; border-radius: 18px; }
   border: 1px solid var(--border); border-radius: var(--r-m); margin-bottom: var(--s2); background: var(--bg2);
   transition: border-color .18s var(--ease);
 }
-.sub-row:hover, .src-row:hover { border-color: color-mix(in srgb, var(--accent), transparent 55%); }
+.sub-row:hover, .src-row:hover { border-color: var(--accent); border-color: color-mix(in srgb, var(--accent), transparent 55%); }
 .sub-row .grow, .src-row .grow { flex: 1; min-width: 0; }
 .sub-row .url, .src-row .url { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tag { font-size: 11px; background: var(--accent-soft); color: var(--text); border-radius: 999px; padding: 1px 8px; }
@@ -678,4 +705,343 @@ html.care-heavy .toast { font-size: 17px; padding: 13px 24px; }
   }
   .card:hover { transform: none; }
   .swatches button:hover { transform: none; }
+}
+
+/* aspect-ratio 兜底 (Chrome <88)：海报与视频框用 padding 比例撑高。
+   现代内核走 aspect-ratio 原路，这块完全不生效。 */
+@supports not (aspect-ratio: 2 / 3) {
+  .card .poster::before { content: ""; display: block; padding-top: 150%; }
+  .card .poster .rem { position: absolute; left: 6px; bottom: 6px; }
+  .video-wrap::before { content: ""; display: block; padding-top: 56.25%; }
+  .video-wrap video { position: absolute; inset: 0; height: 100%; }
+  body.fs-mode .video-wrap::before { display: none; }
+}
+
+/* ---------- responsive: phone / landscape / tablet ----------
+   同一套界面按视口宽度流式适配，桌面宽度（>1024）零改动：
+   - ≤1024 平板：网格加密，侧栏保留
+   - ≤720 手机竖屏：侧栏变形为底部标签栏（DOM 不动，纯 CSS 换向），
+     搜索整行，网格约 3 列，播放页上下排布
+   - 矮高横屏（手机横屏）：侧栏收成图标轨，视频按高度封顶
+   这也是以后 TV 视口缩放的地基：断点只认宽度/高度，不认设备。 */
+@media (max-width: 1024px) {
+  .grid, .card-row { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  /* shell 换向：内容在上、导航沉底 */
+  #shell { flex-direction: column-reverse; }
+  #shell #sidebar {
+    width: auto; flex-direction: row; align-items: stretch;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    border-right: none; border-top: 1px solid var(--border);
+    background: var(--bar-bg);
+  }
+  #sidebar .logo { display: none; }
+  #mainNav { flex: 1; flex-direction: row; gap: 0; }
+  #mainNav button {
+    flex: 1; flex-direction: column; gap: 3px; justify-content: center;
+    padding: 7px 2px 5px; min-height: 54px;
+    font-size: 11px; text-align: center; border-radius: 10px;
+  }
+  html.care #mainNav button { font-size: 12.5px; }
+  #mainNav .nav-ico { width: 22px; height: 22px; }
+  .sidebar-foot { margin: 0; padding: 0; display: flex; }
+  #sidebar .care-btn {
+    flex-direction: column; gap: 3px; width: auto; justify-content: center;
+    padding: 7px 10px 5px; min-height: 54px;
+  }
+  .care-btn .care-label { display: none; }
+  .care-btn svg { width: 22px; height: 22px; }
+  /* 播放页在窄屏不再收侧栏（已经是底栏了），标签照常显示 */
+  #shell.play-view #sidebar {
+    width: auto; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  #shell.play-view .nav-label { display: block; }
+  #shell.play-view #mainNav button, #shell.play-view .care-btn { justify-content: center; }
+
+  /* 搜索整行 */
+  /* 右侧留出窗口按钮的位置（桌面窄窗口）；触控设备在下面收回 */
+  #titlebar { height: auto; padding: 10px 150px 10px 12px; gap: 0; }
+  #searchForm { flex: 1; }
+  #titlebar #searchForm input {
+    flex: 1; width: auto; min-width: 0;
+    font-size: 16px; padding: 10px 12px;
+  }
+  #searchForm button { flex: none; white-space: nowrap; padding: 10px 16px; }
+  .titlebar-spacer { display: none; }
+
+  main { padding: 12px 12px 28px; }
+  /* 窄屏 shell 是纵向 flex：内容列和滚动区都必须允许收缩，
+     否则 min-height:auto 会按全部内容撑高，把标题/搜索顶出屏幕，
+     且 main 与内容等高、没有任何可滚动余量（test2 真机反馈）。 */
+  #content, main { min-height: 0; }
+  .pager {
+    flex-wrap: nowrap; gap: 6px; width: 100%; font-size: 12px;
+  }
+  .pager button {
+    flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; min-height: 40px;
+  }
+  .pager span {
+    flex: 1 1 auto; min-width: 0; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  h2 { font-size: 18px; margin: 12px 0; }
+  .grid, .card-row {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px;
+  }
+  .card .name { font-size: 12px; }
+  .chips { gap: 8px; }
+  .chips button { padding: 8px 14px; min-height: 38px; }
+  .toolbar { flex-wrap: wrap; }
+
+  .detail-head { gap: 14px; }
+  .detail-head .poster { width: 118px; height: 177px; }
+  .ep-grid button { min-width: 64px; min-height: 42px; flex: 1 1 64px; }
+
+  /* 播放页上下排布：视频在上、线路/选集在下整行。窄屏不沿用桌面
+     的整页撑满+垂直居中，视频紧跟返回按钮，避免被长选集顶出视口。 */
+  #view-play { min-height: 0; }
+  #view-play .play-layout { flex: none; }
+  #view-play .play-main { justify-content: flex-start; }
+  .video-wrap { width: 100%; }
+  .play-layout { flex-direction: column; gap: 12px; }
+  #view-play .play-side, .play-side { width: auto; max-height: none; }
+  .ep-list {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px;
+  }
+  .ep-list button { min-height: 42px; }
+  .pb-btn { width: 40px; height: 40px; }
+  .pb-vol { display: none; }
+  .play-controls { gap: 10px; }
+  .play-controls .mini-btn { min-height: 40px; }
+  #ambientGlow { display: none; }
+
+  .panel { padding: 14px; }
+  .inline-form input[type="text"] { min-width: 0; flex: 1 1 150px; }
+  .sub-row, .src-row { flex-wrap: wrap; }
+  .about-cat { width: 64px; height: 64px; }
+  .seg button { padding: 7px 14px; }
+  .modal-card { max-width: calc(100vw - 32px); padding: 20px; }
+  .toast { bottom: 84px; max-width: calc(100vw - 32px); text-align: center; }
+}
+
+/* 手机横屏等矮高视口：侧栏收图标轨，视频按高度封顶不溢出 */
+@media (min-width: 721px) and (max-height: 520px) {
+  #shell #sidebar { width: 68px; padding-left: 4px; padding-right: 4px; }
+  #sidebar .logo { font-size: 0; justify-content: center; padding-left: 0; padding-right: 0; }
+  #mainNav button { justify-content: center; }
+  #mainNav .nav-label, .care-label { display: none; }
+  #sidebar .care-btn { justify-content: center; }
+  #titlebar { height: 48px; }
+  main { padding: 12px 16px 28px; }
+  .video-wrap { max-width: calc((100vh - 150px) * 16 / 9); margin: 0 auto; }
+}
+
+/* 触控设备：没有 hover，删除钮常显且放大；窗口按钮在窄屏触控下藏起
+   （桌面窄窗口 pointer 是 fine，关闭钮照常钉在右上角不动） */
+@media (pointer: coarse) {
+  .hist-del { opacity: 1; width: 28px; height: 28px; }
+}
+@media (max-width: 720px) and (pointer: coarse) {
+  .win-controls { display: none; }
+  #titlebar { padding-right: 12px; }
+}
+
+/* Android 壳通过 ?platform=android 明确标记平台（不用宽度猜）：
+   手机版不提供摸鱼模式，设置面板永不出现；桌面窄窗口不受影响。 */
+body.platform-android #stealthPanel { display: none !important; }
+
+/* ---------- test4: player/layout redesign (DESIGN.md) ----------
+   借 B站/YouTube/优酷移动端结构：播放页视频全宽吸顶、标题与控制
+   在下方整齐排布、选集紧凑网格、分类横滑 chip 行、首页双列流。
+   桌面宽度（>1024）零改动；全屏/PiP 的布局层对所有宽度生效。 */
+
+/* 全屏必须真铺满：矮高横屏的视频封顶宽度在全屏时解除，
+   只留视频自身比例的黑边（test3 横屏大黑边根因）。 */
+body.fs-mode .video-wrap { max-width: none; margin: 0; }
+body.fs-mode .player-bar { padding-left: 16px; padding-right: 16px; }
+/* 安卓音量走硬件键，滑杆在控制条里只会挤掉图标（test3 截断） */
+body.platform-android .pb-vol { display: none; }
+
+/* 原生画中画窗口里只剩视频本身 */
+body.pip-mode #sidebar, body.pip-mode #titlebar, body.pip-mode #playBack,
+body.pip-mode .play-side, body.pip-mode .play-main h2,
+body.pip-mode .play-controls, body.pip-mode #playMsg,
+body.pip-mode .player-bar, body.pip-mode .fs-exit { display: none !important; }
+body.pip-mode .video-wrap {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  max-width: none; margin: 0; border-radius: 0; box-shadow: none; z-index: 200;
+}
+body.pip-mode video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
+
+@media (max-width: 720px) {
+  /* 播放页：搜索栏与底栏让位，视频是唯一主角（B站/YouTube 式） */
+  body.view-play-active #titlebar { display: none; }
+  body.view-play-active #sidebar { display: none; }
+  /* display:contents 让视频舞台与选集同属一列，吸顶才能贯穿全页 */
+  #view-play .play-layout, #view-play .play-main { display: contents; }
+  #view-play .video-stage {
+    position: sticky; top: 0; z-index: 30;
+    margin: 0 -12px; background: #000;
+  }
+  #view-play .video-wrap { border-radius: 0; box-shadow: none; }
+  #playBack { align-self: flex-start; min-height: 44px; padding: 8px 4px; }
+  #playTitle { font-size: 17px; line-height: 1.4; margin: 14px 0 10px; }
+
+  /* 控制行整齐两行：上行 上集/下集/全屏，下行 倍速/自动连播 */
+  .play-controls {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;
+    align-items: stretch; margin: 0 0 10px;
+  }
+  .play-controls #prevEp { order: 1; }
+  .play-controls #nextEp { order: 2; }
+  .play-controls #fsBtn { order: 3; }
+  .play-controls label:first-child {
+    order: 4; display: flex; align-items: center; gap: 6px; color: var(--muted);
+  }
+  .play-controls label:first-child select { flex: 1; min-width: 0; min-height: 44px; }
+  .play-controls .chk {
+    order: 5; grid-column: span 2; display: flex; align-items: center; gap: 8px;
+    min-height: 44px;
+  }
+  .play-controls .chk input { width: 20px; height: 20px; flex: none; }
+  .play-controls .mini-btn { min-height: 44px; padding: 10px 6px; }
+
+  /* 线路横滑一行，选集紧凑 4 列 */
+  #playLines {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #playLines::-webkit-scrollbar { display: none; }
+  #playLines button { flex: none; min-height: 40px; }
+  #view-play .play-side { padding: 12px; margin-bottom: 8px; }
+  .ep-list { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .ep-list .side-label { grid-column: 1 / -1; }
+  .ep-list button {
+    min-height: 44px; padding: 10px 2px; text-align: center;
+    font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ep-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .ep-grid button { min-width: 0; min-height: 44px; padding: 10px 2px; font-size: 13px; }
+
+  /* 视频内控制条：图标全可见，进度条吃剩余宽度 */
+  .player-bar { gap: 6px; padding: 24px 8px 8px; }
+  .pb-btn { width: 38px; height: 38px; }
+  .pb-time { font-size: 11px; }
+  .pb-seek { min-width: 36px; }
+
+  /* 首页双列卡片流；分类 chip 顶部横滑一行 */
+  #hotGrid, #continueGrid { grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+  #hotGrid .card .name, #continueGrid .card .name { font-size: 13px; }
+  #browseCats {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #browseCats::-webkit-scrollbar { display: none; }
+  #browseCats button { flex: none; min-height: 44px; }
+  .chips button { min-height: 44px; }
+}
+
+/* 矮高横屏播放页同样收起搜索栏，给视频让高 */
+@media (min-width: 721px) and (max-height: 520px) {
+  body.view-play-active #titlebar { display: none; }
+  .player-bar { gap: 6px; }
+  .pb-btn { width: 38px; height: 38px; }
+}
+
+/* ---------- test5: landscape player + Android history panel ----------
+   横屏退出全屏后落在播放页：旧布局是桌面双列硬挤（图标轨 +
+   55% 视频 + 300px 大按钮选集栏），test4 真机反馈「有点乱」。
+   横屏播放页改为视频主导：侧栏/搜索栏让位，视频吃满可用高度，
+   右侧选集面板收窄成紧凑双列，标题与控制行单行排布。
+   只作用于矮高横屏（手机横屏），桌面宽度零改动。 */
+body.platform-android #historyDirPanel { display: none !important; }
+
+@media (min-width: 721px) and (max-width: 1024px) and (max-height: 520px) {
+  /* 分类标签横滑一行；详情海报按矮高收缩，避免一屏只剩海报 */
+  #browseCats {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #browseCats::-webkit-scrollbar { display: none; }
+  #browseCats button { flex: none; min-height: 40px; }
+  .detail-head { gap: 16px; }
+  .detail-head .poster { width: 132px; height: 198px; }
+
+  /* 播放页：导航全部让位给视频（同竖屏播放页的取向） */
+  body.view-play-active #sidebar { display: none; }
+  body.view-play-active main { padding: 8px; }
+  #view-play { min-height: 0; height: 100%; }
+  #view-play #playBack {
+    position: absolute; top: 8px; left: 8px; right: auto; z-index: 40;
+    width: fit-content; align-self: flex-start;
+    min-height: 36px; padding: 6px 14px; border-radius: 999px;
+    background: rgba(18, 18, 26, .66); color: #fff;
+    border: 1px solid rgba(255, 255, 255, .22);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  }
+  #view-play .play-layout {
+    flex: 1; min-height: 0; gap: 10px; align-items: stretch;
+  }
+  #view-play .play-main {
+    justify-content: flex-start; min-height: 0;
+  }
+  #view-play .video-stage { flex: 1; min-height: 0; }
+  #ambientGlow { display: none; }
+  #view-play .video-wrap {
+    width: 100%; height: 100%; max-width: none; margin: 0;
+  }
+  #view-play video {
+    width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain;
+  }
+  #playTitle {
+    flex: none; font-size: 15px; line-height: 1.35; margin: 6px 0 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .play-controls {
+    flex: none; flex-wrap: nowrap; gap: 6px; margin: 6px 0 0;
+  }
+  .play-controls label {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--muted); white-space: nowrap;
+  }
+  .play-controls label select { min-height: 36px; padding: 6px 8px; }
+  .play-controls .chk { gap: 6px; min-height: 36px; }
+  .play-controls .chk input { width: 18px; height: 18px; flex: none; }
+  .play-controls .mini-btn {
+    min-height: 36px; padding: 6px 12px; white-space: nowrap;
+  }
+  #playMsg { flex: none; }
+  #playMsg:empty { display: none; }
+
+  /* 右侧面板收窄：线路横滑，选集紧凑双列、栏内滚动 */
+  #view-play .play-side {
+    width: 224px; max-height: none; padding: 10px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #playLines {
+    flex: none; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #playLines::-webkit-scrollbar { display: none; }
+  #playLines button { flex: none; min-height: 36px; padding: 6px 12px; }
+  .ep-list {
+    flex: 1; min-height: 0; overflow-y: auto;
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 8px; align-content: start;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  .ep-list .side-label { grid-column: 1 / -1; }
+  .ep-list button {
+    min-height: 40px; padding: 8px 2px; text-align: center;
+    font-size: 13px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* 视频内控制条：图标全可见，进度条吃剩余宽度 */
+  .player-bar { gap: 5px; padding: 20px 8px 7px; }
+  .pb-btn { width: 36px; height: 36px; }
+  .pb-time { font-size: 11px; }
+  .pb-seek { min-width: 20px; }
 }

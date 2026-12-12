@@ -112,9 +112,15 @@ func TestSettingsApplyButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	cssText := string(css)
-	if !strings.Contains(cssText, ".settings-actions") ||
-		strings.Contains(cssText, "position: sticky") {
-		t.Error("style.css should carry the settings action bar (.settings-actions) as a plain in-flow block, not sticky (Si 2026-12-08: the sticky bar followed the scroll and covered buttons below it)")
+	// The settings action bar itself must stay a plain in-flow block.
+	// (Scoped to its own rule: the mobile player video legitimately
+	// uses position:sticky to stay pinned while episodes scroll.)
+	saAt := strings.Index(cssText, ".settings-actions {")
+	if saAt < 0 {
+		t.Error("style.css should carry the settings action bar (.settings-actions)")
+	} else if end := strings.Index(cssText[saAt:], "}"); end < 0 ||
+		strings.Contains(cssText[saAt:saAt+end], "position: sticky") {
+		t.Error("the settings action bar (.settings-actions) must not be sticky (Si 2026-12-08: the sticky bar followed the scroll and covered buttons below it)")
 	}
 	if !strings.Contains(cssText, "#applySettingsBtn.dirty") {
 		t.Error("style.css should highlight the apply button in its .dirty state")

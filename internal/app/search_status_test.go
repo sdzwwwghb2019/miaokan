@@ -34,7 +34,7 @@ func TestAggregateSearchStatusMapping(t *testing.T) {
 		{Name: "空源", URL: empty.URL, Kind: "vod", Enabled: true},
 		{Name: "坏源", URL: broken.URL, Kind: "vod", Enabled: true},
 	}
-	groups := NewCMSClient().AggregateSearch(context.Background(), sources, "测试", 5*time.Second, nil)
+	groups, _ := NewCMSClient().AggregateSearch(context.Background(), sources, "测试", 5*time.Second, nil)
 	if len(groups) != 3 {
 		t.Fatalf("应有 3 组结果，得到 %d", len(groups))
 	}

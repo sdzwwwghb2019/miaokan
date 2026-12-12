@@ -361,6 +361,11 @@ type Store struct {
 // reports it, so every caller agrees with the store about where
 // things live.
 func ConfigDir() (string, error) {
+	// Android (and tests) inject the app-private files dir here;
+	// os.UserConfigDir has no meaning inside the app sandbox.
+	if dir := os.Getenv("LITV_CONFIG_DIR"); dir != "" {
+		return dir, nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -384,6 +389,9 @@ func ConfigDir() (string, error) {
 // untouched and ConfigDir keeps reporting it — the move is retried
 // next launch and data is never stranded.
 func migrateLegacyConfigDir() {
+	if os.Getenv("LITV_CONFIG_DIR") != "" {
+		return // injected dir (Android): no legacy Windows folder
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return

@@ -321,10 +321,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sources := s.store.EnabledVODSources()
-	groups := s.cms.AggregateSearch(r.Context(), sources, kw, 6*time.Second, func(u string, ok bool) {
+	groups, fallback := s.cms.AggregateSearch(r.Context(), sources, kw, 6*time.Second, func(u string, ok bool) {
 		s.store.MarkStatus(u, ok, time.Now().Unix())
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
+	writeJSON(w, http.StatusOK, map[string]any{"groups": groups, "fallback": fallback})
 }
 
 // handleHot serves the home page's 热门推荐 (Douban hot, ≤10 items). Any
