@@ -32,7 +32,16 @@ import (
 
 // Version is the running build's version. Releases bump it; the check
 // compares it against the manifest with compareVersions.
-var Version = "1.0.6"
+var Version = "1.0.6.1"
+
+// BuildDate is the running build's release date (YYYY-MM-DD), the
+// same value the release's version.json carries in its date field.
+// Same-version hotfixes are told apart by date, so EVERY release or
+// hotfix build must bump this (or override it at build time with
+// -ldflags "-X litv/internal/app.BuildDate=YYYY-MM-DD") to match the
+// manifest date it ships with — otherwise that build will prompt for
+// its own hotfix again, or never see the next one.
+var BuildDate = "2026-12-12"
 
 // RelaunchArg marks a process started by the updater's swap: it is
 // the legitimate successor, so the single-instance claim (see main)
@@ -360,13 +369,21 @@ func ownSHA256() (string, error) {
 	return ownSHA.sum, ownSHA.err
 }
 
-// updateAvailable reports whether the manifest offers something the
-// running build does not already have: either a newer version, or —
-// the same-version hotfix — the same version number with a different
-// exe hash. The hotfix arm lets a fix ship under an unchanged version
-// (Si 2026-12-10); builds already in the field without this check
-// never see such a package, which is accepted — they can always
-// re-download manually.
+// updateAvailable reports whether the manifest offers something
+// genuinely newer than the running build: either a higher version,
+// or — the same-version hotfix — the same version number with a
+// LATER manifest date and a different exe hash. The hotfix arm lets
+// a fix ship under an unchanged version (Si 2026-12-10).
+//
+// The date guard matters because manifest mirrors lag: jsDelivr
+// caches @main, so a build that just took the 12-12 hotfix can still
+// be served the 12-11 manifest, whose hash differs — hash alone
+// would prompt a downgrade, and accepting it would loop forever
+// (Si 2026-12-12). Same version with an earlier or equal date is
+// never an update, whatever the hash says; a manifest without a
+// usable date cannot prove it is newer, so it does not prompt
+// either. Builds already in the field without this check keep the
+// old behavior until they take one update containing it.
 func updateAvailable(m *Manifest, selfSHA string) bool {
 	if m == nil {
 		return false
@@ -375,10 +392,27 @@ func updateAvailable(m *Manifest, selfSHA string) bool {
 	case 1:
 		return true
 	case 0:
+		if !manifestDateAfter(m.Date, BuildDate) {
+			return false
+		}
 		return selfSHA != "" && m.SHA256 != "" &&
 			!strings.EqualFold(selfSHA, m.SHA256)
 	}
 	return false
+}
+
+// manifestDateAfter reports whether remote is a valid YYYY-MM-DD
+// date strictly after local. Unparseable dates are never "after".
+func manifestDateAfter(remote, local string) bool {
+	r, err := time.Parse("2006-01-02", strings.TrimSpace(remote))
+	if err != nil {
+		return false
+	}
+	l, err := time.Parse("2006-01-02", strings.TrimSpace(local))
+	if err != nil {
+		return false
+	}
+	return r.After(l)
 }
 
 // updatePaths locates the running executable and its staging file.
