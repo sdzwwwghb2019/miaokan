@@ -1,17 +1,17 @@
 {
-  "version": "1.0.6",
+  "version": "1.0.6.1",
   "date": "2026-12-12",
-  "notes": "修复搜索结果排序：精确匹配优先，不相关结果不再展示；修复已知 bug。",
-  "size": 8169472,
-  "sha256": "9aeca02b990eea7abc50c303843219466ea753d01ed11af2fd02b8a8f27d9b99",
+  "notes": "修复已知bug",
+  "size": 8169984,
+  "sha256": "a4c44f18292d43b0cc4ed15d225caad2e2f409bab55a3e511c315f81cf191332",
   "downloads": [
     {
       "source": "github",
-      "url": "https://github.com/sdzwwwghb2019/miaokan/releases/download/V1.0.6/MeowWatch.exe"
+      "url": "https://github.com/sdzwwwghb2019/miaokan/releases/download/V1.0.6.1/MeowWatch.exe"
     },
     {
       "source": "gitee",
-      "url": "https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.6/MeowWatch.exe"
+      "url": "https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.6.1/MeowWatch.exe"
     }
   ]
 }
