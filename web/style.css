@@ -337,7 +337,7 @@ main {
    可溢，直接关掉。 */
 .video-stage { position: relative; }
 .video-stage .video-wrap { z-index: 1; }
-#ambientGlow { position: absolute; inset: -26px; width: calc(100% + 52px); height: calc(100% + 52px); z-index: 0; display: block; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(42px) saturate(1.5); border-radius: var(--r-l); }
+#ambientGlow { position: absolute; top: -26px; right: -26px; bottom: -26px; left: -26px; width: calc(100% + 52px); height: calc(100% + 52px); z-index: 0; display: block; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(42px) saturate(1.5); border-radius: var(--r-l); }
 #ambientGlow.on { opacity: .5; }
 body.fs-mode #ambientGlow { display: none; }
 
@@ -358,7 +358,7 @@ body.fs-mode #ambientGlow { display: none; }
 #view-play .play-main { display: flex; flex-direction: column; justify-content: center; }
 #view-play .play-side { max-height: calc(100vh - 132px); }
 #view-play > *:not(#ambientBg) { position: relative; z-index: 1; }
-#ambientBg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(60px) saturate(1.4) brightness(.55); }
+#ambientBg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(60px) saturate(1.4) brightness(.55); }
 #ambientBg.on { opacity: .38; }
 body.fs-mode #ambientBg { display: none; }
 video { width: 100%; aspect-ratio: 16/9; display: block; background: #000; }
@@ -369,7 +369,10 @@ video { width: 100%; aspect-ratio: 16/9; display: block; background: #000; }
    is the real thing — no second click on the video's own controls. */
 body.fs-mode { overflow: hidden; }
 body.fs-mode .video-wrap {
-  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  /* longhands, not inset: Chrome 83 (TV box WebView) drops inset,
+     which left fullscreen video in the lower half (TV0 probe) */
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  width: auto; height: auto;
   border-radius: 0; box-shadow: none; z-index: 200;
 }
 body.fs-mode video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
@@ -485,7 +488,7 @@ html.care .about-cat { width: 108px; height: 108px; border-radius: 18px; }
 .switch { position: relative; width: 40px; height: 23px; flex: none; }
 .switch input { opacity: 0; width: 100%; height: 100%; position: absolute; margin: 0; cursor: pointer; }
 .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
-.switch .track { position: absolute; inset: 0; background: var(--border); border-radius: 999px; transition: background-color .18s var(--ease); pointer-events: none; }
+.switch .track { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--border); border-radius: 999px; transition: background-color .18s var(--ease); pointer-events: none; }
 .switch .track::after { content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: left .18s var(--ease); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .switch input:checked + .track { background: var(--accent-fill); }
 .switch input:checked + .track::after { left: 20px; }
@@ -520,7 +523,8 @@ html.care .about-cat { width: 108px; height: 108px; border-radius: 18px; }
 
 /* modal & toast — overlay materials, used sparingly */
 .modal {
-  position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 50;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  background: rgba(0,0,0,.5); z-index: 50;
   display: flex; align-items: center; justify-content: center;
   -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
 }
@@ -713,7 +717,7 @@ html.care-heavy .toast { font-size: 17px; padding: 13px 24px; }
   .card .poster::before { content: ""; display: block; padding-top: 150%; }
   .card .poster .rem { position: absolute; left: 6px; bottom: 6px; }
   .video-wrap::before { content: ""; display: block; padding-top: 56.25%; }
-  .video-wrap video { position: absolute; inset: 0; height: 100%; }
+  .video-wrap video { position: absolute; top: 0; right: 0; bottom: 0; left: 0; height: 100%; }
   body.fs-mode .video-wrap::before { display: none; }
 }
 
@@ -851,6 +855,11 @@ html.care-heavy .toast { font-size: 17px; padding: 13px 24px; }
 /* Android 壳通过 ?platform=android 明确标记平台（不用宽度猜）：
    手机版不提供摸鱼模式，设置面板永不出现；桌面窄窗口不受影响。 */
 body.platform-android #stealthPanel { display: none !important; }
+/* 安卓端没有对应宿主能力：软件更新面板、官方网站按钮是死入口
+   （test7 审计），直接隐藏，桌面不变。配置备份 test8 起走系统
+   文件选择器（SAF），面板在安卓放行。 */
+body.platform-android #updatePanel,
+body.platform-android #officialSiteBtn { display: none !important; }
 
 /* ---------- test4: player/layout redesign (DESIGN.md) ----------
    借 B站/YouTube/优酷移动端结构：播放页视频全宽吸顶、标题与控制
@@ -870,7 +879,8 @@ body.pip-mode .play-side, body.pip-mode .play-main h2,
 body.pip-mode .play-controls, body.pip-mode #playMsg,
 body.pip-mode .player-bar, body.pip-mode .fs-exit { display: none !important; }
 body.pip-mode .video-wrap {
-  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  width: auto; height: auto;
   max-width: none; margin: 0; border-radius: 0; box-shadow: none; z-index: 200;
 }
 body.pip-mode video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
@@ -1045,3 +1055,480 @@ body.platform-android #historyDirPanel { display: none !important; }
   .pb-time { font-size: 11px; }
   .pb-seek { min-width: 20px; }
 }
+
+/* ---------- test10: pad 竖屏（721–1024 宽、非矮高） ----------
+   审计实测：pad 竖屏播放页是桌面双列硬挤，视频只有屏宽 47%、
+   被 300px 选集栏挤压且上下死黑，关怀重度时控制条图标被切。
+   改为与手机竖屏同取向：视频全宽吸顶、标题/控制/选集在下方，
+   侧栏保留。pad 横屏与桌面宽度零改动。 */
+@media (min-width: 721px) and (max-width: 1024px) and (min-height: 521px) {
+  /* 网格列数跳变平滑：124px 下限时 800 宽 3 列/820 宽 4 列，
+     卡宽 168→127 跳一截；118px 下限两边同为 4 列约 127px。 */
+  .grid, .card-row { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+
+  /* 分类标签横滑一行（此前只覆盖 ≤720 与矮横屏，pad 竖屏
+     64 个 chip 换行铺 10 行占 40% 屏高） */
+  #browseCats {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #browseCats::-webkit-scrollbar { display: none; }
+  #browseCats button { flex: none; }
+
+  /* 搜索框 16px：安卓 WebView 聚焦自动放大页面（手机已修，pad 补上） */
+  #titlebar #searchForm input { font-size: 16px; }
+
+  /* 播放页上下排布：视频全宽吸顶，选集整行在下方 */
+  #view-play { min-height: 0; }
+  #view-play .play-layout, #view-play .play-main { display: contents; }
+  #view-play .video-stage {
+    position: sticky; top: 0; z-index: 30;
+    margin: 0 -24px; background: #000;
+  }
+  #view-play .video-wrap { border-radius: 0; box-shadow: none; }
+  #playBack { align-self: flex-start; min-height: 44px; padding: 8px 4px; }
+  #playTitle { margin: 14px 0 10px; }
+  .play-controls .mini-btn { min-height: 44px; }
+  .play-controls label select { min-height: 44px; }
+  #view-play .play-side, .play-side {
+    width: auto; max-height: none; padding: 12px; margin-bottom: 8px;
+  }
+  #playLines {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #playLines::-webkit-scrollbar { display: none; }
+  #playLines button { flex: none; min-height: 44px; }
+  .ep-list {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+  }
+  .ep-list .side-label { grid-column: 1 / -1; }
+  .ep-list button {
+    min-height: 44px; padding: 10px 2px; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ep-grid button { min-height: 44px; }
+
+  /* 控制条防截断（关怀重度字号大时图标曾被右边缘切掉）：
+     间距收紧、进度条可缩到 24px，图标永远全可见 */
+  .player-bar { gap: 6px; padding: 24px 10px 8px; }
+  .pb-btn { width: 38px; height: 38px; }
+  .pb-time { font-size: 11px; }
+  .pb-seek { min-width: 24px; }
+}
+
+/* pad 触控目标 ≥44px（只认触控指针，桌面窄窗口鼠标界面不变） */
+@media (min-width: 721px) and (max-width: 1024px) and (pointer: coarse) {
+  #mainNav button { min-height: 44px; }
+  .chips button { min-height: 44px; }
+  #titlebar #searchForm input { min-height: 44px; }
+  #searchForm button { min-height: 44px; }
+  .back-btn { min-height: 44px; }
+  .pager button { min-height: 44px; }
+  .care-btn { min-height: 44px; }
+}
+
+/* ---------- TV1: TV mode, truly fluid across screens ----------
+   The shell marks the TV package with ?platform=tv (app.js adds
+   .platform-tv; .platform-android stays on too, so stealth/update
+   hiding keeps working). Nothing here is keyed to one resolution:
+   --tv-u is 1% of the smaller of viewport width and 16:9 height,
+   and every TV size is a clamp() around a multiple of it, so
+   960x540 / 1280x720 / 1920x1080 / 3840x2160 CSS viewports all
+   scale continuously with sane floors and caps. clamp/min are
+   Chrome 79+, calc multiplication is ancient; no calc division
+   (Chrome 111+) anywhere. Baseline: at 1280 CSS px the sizes land
+   near the TV0 probe look (sidebar ~215px, 6 poster columns),
+   just a notch larger for 10-foot reading. */
+body.platform-tv {
+  --tv-u: min(1vw, 1.7778vh);
+  --s1: clamp(3px, calc(var(--tv-u) * .34), 9px);
+  --s2: clamp(6px, calc(var(--tv-u) * .68), 18px);
+  --s3: clamp(10px, calc(var(--tv-u) * 1.35), 34px);
+  --s4: clamp(14px, calc(var(--tv-u) * 1.9), 44px);
+  --s5: clamp(18px, calc(var(--tv-u) * 2.6), 60px);
+  --r-s: clamp(7px, calc(var(--tv-u) * .68), 16px);
+  --r-m: clamp(10px, calc(var(--tv-u) * 1), 24px);
+  --r-l: clamp(12px, calc(var(--tv-u) * 1.35), 32px);
+  --tv-card-min: clamp(100px, calc(var(--tv-u) * 10.4), 252px);
+  --tv-sidebar: clamp(148px, calc(var(--tv-u) * 16.8), 340px);
+  font-size: clamp(12px, calc(var(--tv-u) * 1.25), 30px);
+}
+/* care tiers still enlarge on TV, proportionally instead of px */
+html.care-light body.platform-tv { font-size: clamp(13.5px, calc(var(--tv-u) * 1.44), 34px); }
+html.care-medium body.platform-tv { font-size: clamp(15px, calc(var(--tv-u) * 1.56), 37px); }
+html.care-heavy body.platform-tv { font-size: clamp(17px, calc(var(--tv-u) * 1.78), 42px); }
+
+/* overscan safe area ~3% on every side; fullscreen video is fixed
+   to the viewport and deliberately escapes this padding */
+body.platform-tv #shell { padding: 2.6vh 3vw; }
+body.platform-tv #shell #sidebar { width: var(--tv-sidebar); }
+body.platform-tv #shell.play-view #sidebar {
+  width: clamp(56px, calc(var(--tv-u) * 5.6), 120px);
+}
+body.platform-tv main { max-width: none; }
+body.platform-tv h2 { font-size: clamp(17px, calc(var(--tv-u) * 1.72), 40px); }
+body.platform-tv h3 { font-size: clamp(14px, calc(var(--tv-u) * 1.3), 30px); }
+body.platform-tv h2 small, body.platform-tv .hint { font-size: .82em; }
+body.platform-tv button,
+body.platform-tv input[type="text"],
+body.platform-tv input[type="number"],
+body.platform-tv select { font-size: .96em; }
+body.platform-tv button { padding: .55em 1.1em; }
+body.platform-tv .logo { font-size: clamp(17px, calc(var(--tv-u) * 1.72), 40px); }
+body.platform-tv .logo-cat {
+  width: clamp(30px, calc(var(--tv-u) * 2.9), 68px);
+  height: clamp(30px, calc(var(--tv-u) * 2.9), 68px);
+}
+body.platform-tv #mainNav button,
+body.platform-tv .care-btn {
+  font-size: 1em; padding: .62em var(--s2);
+  min-height: clamp(40px, calc(var(--tv-u) * 3.6), 84px);
+}
+body.platform-tv .nav-ico {
+  width: clamp(17px, calc(var(--tv-u) * 1.6), 38px);
+  height: clamp(17px, calc(var(--tv-u) * 1.6), 38px);
+}
+body.platform-tv .care-btn svg {
+  width: clamp(19px, calc(var(--tv-u) * 1.8), 42px);
+  height: clamp(19px, calc(var(--tv-u) * 1.8), 42px);
+}
+body.platform-tv #titlebar { height: clamp(48px, calc(var(--tv-u) * 4.6), 104px); }
+body.platform-tv #searchForm input { width: clamp(220px, calc(var(--tv-u) * 26), 560px); }
+
+/* poster grid: column count follows width on its own */
+body.platform-tv .grid {
+  grid-template-columns: repeat(auto-fill, minmax(var(--tv-card-min), 1fr));
+}
+body.platform-tv .card-row {
+  grid-template-columns: repeat(auto-fill,
+    minmax(var(--tv-card-min), calc(var(--tv-card-min) * 1.45)));
+}
+body.platform-tv .card .name { font-size: .94em; }
+body.platform-tv .card .sub { font-size: .8em; }
+body.platform-tv .card .poster .rem { font-size: .8em; }
+body.platform-tv .detail-head .poster {
+  --tv-detail-w: clamp(130px, calc(var(--tv-u) * 15), 320px);
+  width: var(--tv-detail-w); height: calc(var(--tv-detail-w) * 1.5);
+}
+body.platform-tv .play-side { width: clamp(220px, calc(var(--tv-u) * 23.5), 460px); }
+body.platform-tv .chips button,
+body.platform-tv .ep-grid button,
+body.platform-tv .ep-list button {
+  min-height: clamp(38px, calc(var(--tv-u) * 3.5), 80px);
+}
+body.platform-tv .ep-grid button { min-width: clamp(64px, calc(var(--tv-u) * 6.2), 140px); }
+body.platform-tv .pb-btn {
+  width: clamp(36px, calc(var(--tv-u) * 3.2), 72px);
+  height: clamp(36px, calc(var(--tv-u) * 3.2), 72px);
+}
+body.platform-tv .pb-btn { padding: 0; }
+body.platform-tv .pb-btn svg { width: 58%; height: 58%; }
+body.platform-tv .hist-del,
+body.platform-tv .swatches button { padding: 0; }
+body.platform-tv .pb-time { font-size: .85em; }
+body.platform-tv .modal-card { max-width: clamp(360px, calc(var(--tv-u) * 38), 820px); }
+body.platform-tv .toast { font-size: .94em; bottom: 4.5vh; }
+
+/* TV hides: PiP (Si: no PiP on TV), source management entry
+   (default sources update in background; no custom add on TV),
+   window controls, custom-color picker (swatches stay) */
+body.platform-tv #pbPip,
+body.platform-tv #mainNav button[data-nav="sources"],
+body.platform-tv .win-controls,
+body.platform-tv #customColorRow { display: none !important; }
+
+/* focus ring for remote use. :focus-visible is Chrome 86+, so on
+   the 83 box it never paints; TV keys off plain :focus instead.
+   TV2's focus engine will drive this; the ring itself lands now. */
+body.platform-tv button:focus,
+body.platform-tv input:focus,
+body.platform-tv select:focus,
+body.platform-tv .card:focus {
+  outline: clamp(2px, calc(var(--tv-u) * .28), 6px) solid var(--accent);
+  outline-offset: clamp(2px, calc(var(--tv-u) * .22), 5px);
+}
+body.platform-tv .card:focus { transform: translateY(-2px) scale(1.025); }
+body.platform-tv .card:focus .poster {
+  border-color: var(--accent); box-shadow: var(--shadow-card);
+}
+body.platform-tv .hist-del:focus { opacity: 1; }
+/* 删除钮原靠 hover 出现，遥控无 hover：卡片获焦时就露出来，
+   尺寸随 TV 缩放，别让用户对着隐形按钮按确认 */
+body.platform-tv .card:focus-within .hist-del { opacity: 1; }
+body.platform-tv .hist-del {
+  width: clamp(28px, calc(var(--tv-u) * 2.6), 56px);
+  height: clamp(28px, calc(var(--tv-u) * 2.6), 56px);
+  font-size: .9em;
+}
+body.platform-tv .switch input:focus + .track {
+  outline: clamp(2px, calc(var(--tv-u) * .28), 6px) solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* TV 控制条自动隐藏（2026-12-16 真机：全屏进度条一直露着）。
+   通用规则 .video-wrap:hover .player-bar 排在 idle 规则之后，
+   盒子指针常驻画面时 hover 把控制条顶回来永不隐藏；TV 用
+   更高特异性压过 hover，整条（进度/按钮/退出全屏/标题/控制
+   行）一起隐，指针一并隐藏。暂停时 JS 摘 idle，这里再兜一层
+   paused 常显。桌面/手机不挂 platform-tv，行为不变。 */
+body.platform-tv .play-layout.idle .player-bar,
+body.platform-tv.fs-mode .play-layout.idle .fs-exit {
+  opacity: 0; pointer-events: none;
+}
+body.platform-tv .play-layout.idle .video-wrap.paused .player-bar {
+  opacity: 1; pointer-events: auto;
+}
+body.platform-tv .play-layout.idle .play-controls,
+body.platform-tv .play-layout.idle .play-main h2 {
+  opacity: 0; pointer-events: none;
+}
+body.platform-tv .play-layout.idle .video-wrap,
+body.platform-tv .play-layout.idle .video-wrap video,
+body.platform-tv .play-layout.idle .player-bar {
+  cursor: none;
+}
+
+/* flex gap is Chrome 84+; the 83 box silently drops it and flex
+   rows touch. app.js feature-detects and adds .no-flex-gap only
+   where unsupported, so modern engines keep pure gap spacing. */
+body.no-flex-gap .logo > *,
+body.no-flex-gap #mainNav button .nav-ico,
+body.no-flex-gap .care-btn svg { margin-right: 10px; }
+body.no-flex-gap #mainNav button { margin-bottom: 2px; }
+body.no-flex-gap #searchForm > *,
+body.no-flex-gap .btn-row > *,
+body.no-flex-gap .inline-form > *,
+body.no-flex-gap .pager > *,
+body.no-flex-gap .settings-actions > * { margin-right: var(--s2); }
+body.no-flex-gap .chips > *,
+body.no-flex-gap .status-strip > * { margin: 0 6px 6px 0; }
+body.no-flex-gap .ep-grid > * { margin: 0 var(--s2) var(--s2) 0; }
+body.no-flex-gap .ep-list > * { margin-bottom: 6px; }
+body.no-flex-gap .play-controls > *,
+body.no-flex-gap .toolbar > *,
+body.no-flex-gap .swatches > *,
+body.no-flex-gap .about-panel > * { margin-right: var(--s3); }
+body.no-flex-gap .player-bar > * { margin-right: 10px; }
+body.no-flex-gap .player-bar > *:last-child { margin-right: 0; }
+body.no-flex-gap .sub-row > *,
+body.no-flex-gap .src-row > * { margin-right: var(--s2); }
+body.no-flex-gap .seg > * { margin-right: 2px; }
+@media (min-width: 721px) {
+  body.no-flex-gap .play-layout > * { margin-right: var(--s3); }
+  body.no-flex-gap .play-layout > *:last-child { margin-right: 0; }
+  body.no-flex-gap .detail-head > * { margin-right: var(--s4); }
+  body.no-flex-gap .detail-head > *:last-child { margin-right: 0; }
+}
+
+/* category filter rows: one horizontally scrolling row per facet,
+   so phone portrait shows labels + chips without wrapping into a
+   wall; desktop/TV get the same rows at their own scale */
+#browseFilters { margin-bottom: var(--s2); }
+.chips.filter-row {
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+  margin-bottom: 6px; padding-bottom: 2px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.chips.filter-row::-webkit-scrollbar { display: none; }
+.chips.filter-row button { flex: none; white-space: nowrap; }
+.chips.filter-row button:disabled { opacity: .4; cursor: not-allowed; }
+.filter-label {
+  flex: none; align-self: center; color: var(--muted);
+  font-size: .85em; font-weight: 600; margin-right: 2px;
+}
+body.platform-tv .filter-label { font-size: .9em; }
+
+/* category tag wall collapse: default shows 全部 + main categories +
+   selected + 更多分类 toggle; expanded shows every tag. Phone/pad
+   rules above force #browseCats into one scrolling row, so the
+   expanded state must opt back into wrapping or 展开 still hides
+   tags off-screen. */
+#browseCats.cats-expanded { flex-wrap: wrap; overflow-x: visible; }
+.chips button.cats-toggle { border-style: dashed; color: var(--muted); }
+.chips button.cats-toggle:hover { color: var(--accent); }
+/* phone portrait: the collapsed row is wider than the screen, so pin
+   更多分类 to the right edge of the scrolling row — otherwise it sits
+   half off-screen and reads as just another chip */
+@media (max-width: 720px) {
+  #browseCats:not(.cats-expanded) .cats-toggle {
+    position: sticky; right: 0; z-index: 1;
+    background: var(--bg2);
+    box-shadow: -12px 0 12px -6px var(--bg);
+  }
+}
+
+/* ---------- test11.1: 手机分类页紧凑化 ----------
+   Si 真机（关怀模式开）反馈「比例太丑」：搜索框、片源下拉、
+   分类+五行筛选药丸全巨大，筛选区占大半屏，海报只剩 2 列。
+   根因是关怀三档的桌面尺寸（药丸 min-height 44/48px、网格
+   minmax 160/172/190px）特异性压过 ≤720 手机规则，手机上
+   直接套了桌面大尺寸。本块只作用于安卓手机竖屏
+   （platform-android 且非 TV、≤720px），桌面窄窗口与 TV
+   比例零改动；关怀档在手机上成比例放大，但不再套桌面值。
+   目标：搜索 44px、药丸/下拉 38px、字号 14px，分类行+五行
+   筛选+片源行总高 ≤ 视口 40%，海报 3 列（关怀重度 2 列）。 */
+@media (max-width: 720px) {
+  body.platform-android:not(.platform-tv) #titlebar { padding: 8px 12px; }
+  body.platform-android:not(.platform-tv) #searchForm { gap: 8px; }
+  /* 输入框字号留 16px：安卓 WebView 聚焦 <16px 会自动放大页面 */
+  /* 真机等效 CSS 宽度可能只有 320–360（显示大小调大时），
+     尺寸随宽度微缩，390 宽时落到上限值 */
+  body.platform-android:not(.platform-tv) #titlebar #searchForm input {
+    height: clamp(42px, 11.5vw, 44px); min-height: clamp(42px, 11.5vw, 44px);
+    padding: 0 12px; font-size: 16px;
+  }
+  body.platform-android:not(.platform-tv) #searchForm button {
+    height: clamp(42px, 11.5vw, 44px); min-height: clamp(42px, 11.5vw, 44px);
+    padding: 0 16px; font-size: 14px;
+  }
+  body.platform-android:not(.platform-tv) main { padding: 10px 12px 24px; }
+
+  /* 片源行 */
+  body.platform-android:not(.platform-tv) #view-browse .toolbar {
+    margin: 2px 0 8px; gap: 8px; font-size: 14px;
+  }
+  body.platform-android:not(.platform-tv) #browseSource {
+    height: clamp(36px, 10vw, 38px); min-height: clamp(36px, 10vw, 38px);
+    max-width: 190px; padding: 0 10px; font-size: 14px;
+  }
+
+  /* 分类行 + 五行筛选药丸 */
+  body.platform-android:not(.platform-tv) #view-browse .chips { gap: 6px; }
+  body.platform-android:not(.platform-tv) #browseCats { margin-bottom: 8px; padding-bottom: 0; }
+  body.platform-android:not(.platform-tv) #browseFilters { margin-bottom: 4px; }
+  body.platform-android:not(.platform-tv) .chips.filter-row {
+    margin-bottom: 6px; padding-bottom: 0;
+  }
+  body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: clamp(36px, 10vw, 38px); min-height: clamp(36px, 10vw, 38px);
+    padding: 0 14px; font-size: clamp(13px, 3.6vw, 14px); line-height: 1.2;
+  }
+  body.platform-android:not(.platform-tv) .filter-label { font-size: 13px; }
+  /* 筛选折叠按钮吸在排序行右端常显（同更多分类），摘要小字跟随 */
+  body.platform-android:not(.platform-tv) .chips button.filters-toggle {
+    position: sticky; right: 0; z-index: 1;
+    border-style: dashed; color: var(--muted);
+    background: var(--bg2); box-shadow: -12px 0 12px -6px var(--bg);
+  }
+  body.platform-android:not(.platform-tv) .chips button.filters-toggle.has-summary {
+    color: var(--text); border-color: var(--accent);
+  }
+  body.platform-android:not(.platform-tv) .filter-summary {
+    color: var(--accent); font-size: .85em; font-weight: 600;
+  }
+  /* 底栏同步收紧，给海报让高 */
+  body.platform-android:not(.platform-tv) #mainNav button {
+    min-height: 50px; padding: 5px 2px 4px;
+  }
+  body.platform-android:not(.platform-tv) #sidebar .care-btn { min-height: 50px; }
+
+  /* 海报网格：手机分类页固定 3 列，不再被关怀档 minmax 挤成 2 列 */
+  body.platform-android:not(.platform-tv) #browseGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  }
+  body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 12px; }
+  body.platform-android:not(.platform-tv) #browseGrid .card .sub { font-size: 11px; }
+
+  /* 关怀轻度：药丸 40px / 15px，海报仍 3 列 */
+  html.care-light body.platform-android:not(.platform-tv) #titlebar #searchForm input,
+  html.care-light body.platform-android:not(.platform-tv) #searchForm button {
+    height: 46px; min-height: 46px;
+  }
+  html.care-light body.platform-android:not(.platform-tv) #searchForm button { font-size: 15px; }
+  html.care-light body.platform-android:not(.platform-tv) #view-browse .toolbar { font-size: 15px; }
+  html.care-light body.platform-android:not(.platform-tv) #browseSource {
+    height: 40px; min-height: 40px; font-size: 15px;
+  }
+  html.care-light body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: 40px; min-height: 40px; padding: 0 15px; font-size: 15px;
+  }
+  html.care-light body.platform-android:not(.platform-tv) .filter-label { font-size: 14px; }
+  html.care-light body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 13px; }
+
+  /* 关怀中度：药丸 42px / 16px，海报仍 3 列 */
+  html.care-medium body.platform-android:not(.platform-tv) #titlebar #searchForm input,
+  html.care-medium body.platform-android:not(.platform-tv) #searchForm button {
+    height: 48px; min-height: 48px;
+  }
+  html.care-medium body.platform-android:not(.platform-tv) #searchForm button { font-size: 16px; }
+  html.care-medium body.platform-android:not(.platform-tv) #view-browse .toolbar { font-size: 16px; }
+  html.care-medium body.platform-android:not(.platform-tv) #browseSource {
+    height: 42px; min-height: 42px; font-size: 16px;
+  }
+  html.care-medium body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: 42px; min-height: 42px; padding: 0 16px; font-size: 16px;
+  }
+  html.care-medium body.platform-android:not(.platform-tv) .filter-label { font-size: 15px; }
+  html.care-medium body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 14px; }
+
+  /* 关怀重度：药丸 44px / 17px（桌面重度是 48px，手机收一档），
+     海报 2 列，字看得清、点得准，但筛选区不再占半屏 */
+  html.care-heavy body.platform-android:not(.platform-tv) #titlebar #searchForm input,
+  html.care-heavy body.platform-android:not(.platform-tv) #searchForm button {
+    height: 50px; min-height: 50px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) #searchForm button { font-size: 17px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #view-browse .toolbar { font-size: 17px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseSource {
+    height: 44px; min-height: 44px; max-width: 210px; font-size: 17px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: 44px; min-height: 44px; padding: 0 17px; font-size: 17px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) .filter-label { font-size: 16px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 15px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseGrid .card .sub { font-size: 13px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #mainNav button,
+  html.care-heavy body.platform-android:not(.platform-tv) #sidebar .care-btn { min-height: 54px; }
+}
+
+/* ---------- 形态优化第一批（2026-12-16） ----------
+   频道行 / 卡面角标 / 桌面筛选折叠 / 藏线路 / 同页详情信息。
+   TV 只共享无害部分（角标、频道行样式），行为门控在 JS。 */
+.chips.channel-row { margin-bottom: var(--s2); }
+.chips.channel-row button { font-weight: 600; padding: 7px 18px; }
+.chips.channel-row button.active {
+  background: var(--accent-fill); color: #fff;
+  border-color: var(--accent);
+}
+.card .poster .card-badge {
+  position: absolute; top: 6px; z-index: 1;
+  background: rgba(0,0,0,.65); color: #fff; border-radius: 6px;
+  padding: 1px 6px; font-size: 11px; line-height: 1.5;
+  max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card .poster .badge-tl { left: 6px; }
+.card .poster .badge-score { right: 6px; color: #ffd479; font-weight: 700; }
+/* 历史卡删除钮在右上，评分角标给它让位（hover 时才露删除钮） */
+.card:hover .poster .badge-score { opacity: 0; }
+html.care-light .card .poster .card-badge { font-size: 12px; padding: 2px 7px; }
+html.care-medium .card .poster .card-badge { font-size: 13px; padding: 2px 8px; }
+html.care-heavy .card .poster .card-badge { font-size: 14px; padding: 3px 9px; }
+@media (max-width: 720px) {
+  .card .poster .card-badge { font-size: 10px; padding: 0 5px; top: 4px; }
+  .card .poster .badge-tl { left: 4px; }
+  .card .poster .badge-score { right: 4px; }
+  .chips.channel-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .chips.channel-row::-webkit-scrollbar { display: none; }
+  .chips.channel-row button { flex: none; white-space: nowrap; }
+}
+/* 筛选折叠按钮：桌面与手机同一形态（手机吸右规则在上方块里） */
+.chips button.filters-toggle {
+  border-style: dashed; color: var(--muted);
+}
+.chips button.filters-toggle.has-summary { color: var(--text); border-color: var(--accent); }
+.filter-summary { color: var(--accent); font-size: .85em; font-weight: 600; }
+/* 藏线路：换线次级入口 */
+#playLines .lines-toggle { margin-bottom: 6px; }
+#playLines .lines-panel { margin-bottom: 0; }
+/* 同页详情信息 */
+#playDetailInfo { margin-top: var(--s3); }
+#playDetailInfo .play-detail-meta p { margin: 4px 0; color: var(--muted); }
+#playDetailInfo .play-detail-meta b { color: var(--text); font-weight: 500; }
+#playDetailInfo .mini-btn { margin-top: var(--s2); }
+body.fs-mode #playDetailInfo { display: none; }

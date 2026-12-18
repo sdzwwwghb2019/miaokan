@@ -1,0 +1,1534 @@
+/* LiteV UI — visual craft notes (Apple HIG-inspired):
+   - 8pt spacing rhythm (--s1..--s5), one radius scale (--r-s/m/l), few type sizes.
+   - The theme color drives the whole window, Kazumi-style: surfaces are
+     DERIVED from --accent with color-mix (a 3–10% tint of the hue in the
+     page/panel/input backgrounds), so switching themes — preset or
+     custom — re-skins everything, not just the buttons. Tints stay
+     whisper-quiet; filled buttons use a deepened accent (--accent-fill)
+     so white labels keep readable contrast in both modes.
+   - Round 14: the window is frameless; the app chrome is a slim left
+     sidebar (brand, icon+label nav, care heart at the foot) plus a
+     slim header strip over the content (search + window controls).
+     Materials: translucency/blur only on the sidebar, modal and toast.
+   - Motion: short ease-out transitions; disabled under prefers-reduced-motion. */
+
+:root {
+  --accent: #7c6cf0;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-fill: color-mix(in srgb, var(--accent), black 12%);
+  --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px;
+  --r-s: 8px; --r-m: 12px; --r-l: 16px;
+  --ease: cubic-bezier(.25, .8, .35, 1);
+  --shadow-card: 0 10px 28px rgba(0, 0, 0, .28);
+  --shadow-pop: 0 18px 50px rgba(0, 0, 0, .4);
+}
+html[data-theme="dark"] {
+  /* Surfaces derived from the accent (see the craft notes above);
+     --bar-bg is the sidebar/toast material. */
+  --bg: color-mix(in srgb, var(--accent) 6%, #101018);
+  --bg2: color-mix(in srgb, var(--accent) 7%, #17171f);
+  --panel: color-mix(in srgb, var(--accent) 8%, #1a1a24);
+  --border: color-mix(in srgb, var(--accent) 12%, #262633);
+  --text: #ececf4;
+  --muted: #a2a2b8;
+  --input-bg: color-mix(in srgb, var(--accent) 9%, #1f1f2a);
+  --bar-bg: color-mix(in srgb, var(--bg2) 76%, transparent);
+}
+html[data-theme="light"] {
+  --bg: color-mix(in srgb, var(--accent) 5%, #f5f5f8);
+  --bg2: color-mix(in srgb, var(--accent) 3%, #ffffff);
+  --panel: color-mix(in srgb, var(--accent) 3%, #ffffff);
+  --border: color-mix(in srgb, var(--accent) 10%, #d9d9e2);
+  --text: #22222e;
+  --muted: #66667a;
+  --input-bg: color-mix(in srgb, var(--accent) 6%, #eeeef3);
+  --bar-bg: color-mix(in srgb, var(--bg2) 78%, transparent);
+  --shadow-card: 0 10px 28px rgba(30, 30, 60, .14);
+  --shadow-pop: 0 18px 50px rgba(30, 30, 60, .22);
+}
+/* 老内核兜底 (Android 盒子 WebView 多随 ROM 冻结，Chrome 83 代没有
+   color-mix)：变量的 color-mix 值在老内核里代入后整条声明失效、
+   底色会塌，所以给同一批变量备一份纯色近似值。@supports 把这块
+   只喂给不支持 color-mix 的内核，现代浏览器完全看不见，主题派生
+   逻辑不变。代价：老内核上换主题色时底色不跟染（按钮走
+   --accent-fill: var(--accent) 仍跟色），可接受的降级。 */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root {
+    --accent-soft: rgba(124, 108, 240, .16);
+    --accent-fill: var(--accent);
+  }
+  html[data-theme="dark"] {
+    --bg: #12111c; --bg2: #181724; --panel: #1b1a28; --border: #2a2840;
+    --input-bg: #211f30; --bar-bg: rgba(24, 23, 36, .78);
+  }
+  html[data-theme="light"] {
+    --bg: #f2f0f9; --bg2: #fbfbfe; --panel: #fbfbfe; --border: #d6d3e7;
+    --input-bg: #eceaf6; --bar-bg: rgba(251, 251, 254, .8);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-size: 14px; line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+::selection { background: var(--accent-soft); }
+.hidden { display: none !important; }
+
+/* type hierarchy: 20/600 titles, 15/600 sections, 14 body, 12 captions */
+h2 { font-size: 20px; font-weight: 600; letter-spacing: .2px; margin: var(--s3) 0 var(--s3); }
+h2 small, .hint { color: var(--muted); font-weight: 400; font-size: 12px; }
+h3 { font-size: 15px; font-weight: 600; margin: var(--s1) 0 var(--s2); }
+
+/* one button language */
+button {
+  background: var(--accent-fill); color: #fff; border: 1px solid transparent;
+  border-radius: var(--r-s); padding: 8px 16px; cursor: pointer;
+  font-size: 13px; font-weight: 600; line-height: 1.4;
+  transition: background-color .18s var(--ease), filter .18s var(--ease),
+    border-color .18s var(--ease), color .18s var(--ease), opacity .18s var(--ease);
+}
+button:hover { filter: brightness(1.09); }
+button:active { filter: brightness(.96); }
+button.danger { background: #cf4450; }
+.mini-btn { background: var(--input-bg); color: var(--text); border-color: var(--border); font-weight: 500; }
+.mini-btn:hover { border-color: var(--accent); filter: none; }
+button:disabled, button:disabled:hover {
+  background: var(--input-bg); color: var(--muted); border-color: var(--border);
+  cursor: not-allowed; filter: none; opacity: .6; font-weight: 500;
+}
+button:focus-visible, input:focus-visible, select:focus-visible, .card:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+input[type="text"], input[type="number"], select {
+  background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--r-s); padding: 8px 12px; font-size: 13px;
+  transition: border-color .18s var(--ease);
+}
+input[type="text"]:hover, select:hover { border-color: var(--muted); }
+input[type="text"]:focus, input[type="number"]:focus, select:focus {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ---------- app chrome: left sidebar + header strip ----------
+   The window has no native title bar (gui_windows.go); these two
+   strips ARE the title zone — their empty areas drag the window
+   (app.js bindWinDrag), and the header strip carries our own
+   min/max/close at its right end. Structure borrows the calm
+   sidebar pattern; every surface still derives from our own
+   --accent, and the brand block is ours (cat tile + 喵看）. */
+#shell { display: flex; flex: 1; min-height: 0; }
+#sidebar {
+  width: 216px; flex: none; display: flex; flex-direction: column;
+  padding: var(--s3) var(--s2) var(--s2);
+  background: var(--bar-bg);
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--accent) 15%, transparent),
+      color-mix(in srgb, var(--accent) 5%, transparent) 46%,
+      transparent 78%),
+    var(--bar-bg);
+  border-right: 1px solid var(--border);
+  user-select: none; -webkit-user-select: none;
+  transition: width .18s var(--ease), padding .18s var(--ease);
+}
+.logo { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 800; cursor: pointer; letter-spacing: .5px; padding: 2px var(--s2) var(--s3); }
+.logo span { color: var(--accent); }
+/* 品牌猫：黑白线稿贴在白色小瓷砖上，像枚贴纸，不反色不改色，深浅
+   模式都立得住 */
+.logo-cat {
+  width: 34px; height: 34px; flex: none; object-fit: contain;
+  background: #fff; border: 1px solid var(--border); border-radius: 9px;
+  padding: 2px; box-shadow: 0 1px 4px rgb(0 0 0 / .18);
+}
+#mainNav { display: flex; flex-direction: column; gap: 2px; }
+#mainNav button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: transparent; color: var(--muted); font-weight: 500; text-align: left;
+  padding: 9px var(--s2); border-radius: var(--r-s); font-size: 14px;
+}
+#mainNav button:hover { color: var(--text); filter: none; background: rgba(140, 140, 165, .10); background: color-mix(in srgb, var(--text) 6%, transparent); }
+#mainNav button.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+#mainNav button.active .nav-ico { color: var(--accent); }
+.nav-ico {
+  width: 19px; height: 19px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.sidebar-foot { margin-top: auto; padding-top: var(--s3); }
+
+#content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#titlebar {
+  position: relative;
+  flex: none; height: 52px; display: flex; align-items: center; gap: var(--s3);
+  padding-left: var(--s3);
+  border-bottom: 1px solid var(--border);
+  user-select: none; -webkit-user-select: none;
+}
+.titlebar-spacer { flex: 1; align-self: stretch; }
+#searchForm { display: flex; gap: var(--s2); }
+#searchForm input { width: 300px; }
+
+/* window controls — plain glyphs on transparent ground; only the
+   close button earns a color, and only on hover (Windows habit).
+   Pinned to the WINDOW's top-right corner (position: fixed, not
+   absolute-in-titlebar): the sidebar is a fixed 216px wide, so a
+   window shrunk below that pushes the whole content column — and
+   anything anchored to it — off the right edge (Si's first v1.0.6
+   test: close button gone at icon-rail width). Fixed to the
+   viewport, the buttons ride the window itself. The window may
+   shrink without limit (Si's call — a minimum size feels unfree),
+   and the buttons must never be the price of that freedom. As the
+   window narrows, minimize/maximize step aside first and the close
+   button stays, Kazumi-style. */
+.win-controls {
+  position: fixed; right: 0; top: 0; height: 52px;
+  display: flex; z-index: 60;
+}
+@media (max-width: 620px) {
+  #winMinBtn, #winMaxBtn { display: none; }
+  #searchForm input { width: 130px; }
+}
+.win-btn {
+  width: 46px; height: 100%; padding: 0; border: none; border-radius: 0;
+  background: transparent; color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.win-btn svg {
+  width: 11px; height: 11px; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.1;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.win-btn:hover { background: rgba(140, 140, 165, .14); background: color-mix(in srgb, var(--text) 9%, transparent); filter: none; }
+.win-btn:active { background: rgba(140, 140, 165, .20); background: color-mix(in srgb, var(--text) 14%, transparent); filter: none; }
+.win-close:hover { background: #e81123; color: #fff; }
+.win-close:active { background: #c50f1f; color: #fff; }
+#winMaxBtn .ico-restore { display: none; }
+body.win-max #winMaxBtn .ico-restore { display: block; }
+body.win-max #winMaxBtn .ico-max { display: none; }
+/* headless/plain-browser runs have no host behind the buttons */
+body.no-host-chrome .win-controls { display: none; }
+
+/* player view: the sidebar folds to icon-only so the video keeps
+   its room; labels come back with any other view */
+#shell.play-view #sidebar { width: 68px; padding-left: var(--s1); padding-right: var(--s1); }
+#shell.play-view .logo { font-size: 0; justify-content: center; padding-left: 0; padding-right: 0; }
+#shell.play-view #mainNav button, #shell.play-view .care-btn { justify-content: center; }
+#shell.play-view .nav-label, #shell.play-view .care-label { display: none; }
+
+/* 关怀模式快捷开关：左边栏底部的一行爱心。关 = 红心描边＋淡填充，
+   安安静静；开 = 粉色实心＋一层微光，一眼能分清状态。红/粉是固定
+   语义色，不随主题色派生——换什么主题，它都还是那颗心。 */
+.care-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px var(--s2);
+  background: transparent; border-color: transparent; border-radius: var(--r-s);
+  color: var(--muted); font-weight: 500; font-size: 14px; text-align: left;
+}
+.care-btn svg { width: 21px; height: 21px; display: block; flex: none; }
+.care-btn .heart-path {
+  fill: rgba(229, 72, 77, .14);
+  fill: color-mix(in srgb, #e5484d 14%, transparent);
+  stroke: #e5484d; stroke-width: 1.6; stroke-linejoin: round;
+  transition: fill .18s var(--ease), stroke .18s var(--ease);
+}
+.care-btn:hover { filter: none; color: var(--text); background: rgba(229, 72, 77, .10); background: color-mix(in srgb, #e5484d 10%, transparent); }
+.care-btn[aria-pressed="true"] { filter: drop-shadow(0 0 5px rgba(255, 122, 162, .55)); }
+.care-btn[aria-pressed="true"] .heart-path { fill: #ff7aa2; stroke: #ff7aa2; }
+.care-btn[aria-pressed="true"]:hover {
+  filter: brightness(1.07) drop-shadow(0 0 6px rgba(255, 122, 162, .65));
+  background: rgba(255, 122, 162, .12);
+  background: color-mix(in srgb, #ff7aa2 12%, transparent);
+}
+
+main {
+  flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 1440px; margin: 0 auto;
+  padding: var(--s3) var(--s4) 48px;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  touch-action: pan-y; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.view:not(.hidden) { animation: viewIn .18s var(--ease); }
+@keyframes viewIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* cards */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
+.card-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 220px)); gap: var(--s3); }
+.card { cursor: pointer; border-radius: var(--r-m); transition: transform .18s var(--ease); }
+.card .poster {
+  aspect-ratio: 2/3; border-radius: var(--r-m); background: var(--bg2);
+  background-size: cover; background-position: center; border: 1px solid var(--border);
+  display: flex; align-items: flex-end; padding: 6px; color: #fff;
+  transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
+}
+.card:hover { transform: translateY(-2px); }
+.card:hover .poster { border-color: var(--accent); border-color: color-mix(in srgb, var(--accent), transparent 40%); box-shadow: var(--shadow-card); }
+.card .poster .rem {
+  background: rgba(0,0,0,.65); border-radius: 6px; padding: 1px 6px; font-size: 11px;
+}
+/* history card delete chip (v1.0.6): quiet until the card is hovered */
+.card .poster { position: relative; }
+.hist-del {
+  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px;
+  padding: 0; border: none; border-radius: 50%;
+  background: rgba(0,0,0,.65); color: #fff; font-size: 12px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .15s var(--ease);
+}
+.card:hover .hist-del, .hist-del:focus-visible { opacity: 1; }
+.hist-del:hover { background: #e81123; filter: none; }
+.card .poster.noimg { align-items: center; justify-content: center; color: var(--muted); font-size: 13px; text-align: center; }
+.card .name { margin-top: var(--s2); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.empty { color: var(--muted); padding: var(--s4) 0; grid-column: 1 / -1; }
+.src-group-title { margin: var(--s4) 0 var(--s2); font-size: 15px; font-weight: 600; }
+.src-group-title .badge { color: var(--muted); font-size: 12px; font-weight: 400; }
+.err-note { color: #e08a8a; font-size: 12px; margin: var(--s1) 0 var(--s2); }
+/* search: per-source short statuses collapse into one horizontal strip */
+.status-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--s2) 0 var(--s3); }
+.status-chip {
+  font-size: 11px; color: var(--muted); background: var(--input-bg);
+  border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px;
+}
+/* search fallback: nothing matched by name, raw results shown with notice */
+.search-notice { color: var(--muted); font-size: 12px; margin: 0 0 var(--s3); }
+
+/* browse */
+.toolbar { display: flex; gap: var(--s3); align-items: center; margin: var(--s3) 0 var(--s2); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--s3); }
+.chips button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); padding: 6px 14px; font-weight: 500; border-radius: 999px; }
+.chips button:hover { border-color: var(--accent); filter: none; }
+.chips button.active { background: var(--accent-soft); color: var(--text); border-color: var(--accent); font-weight: 600; }
+/* probed-dead line: sunk to the back of the row and greyed (still clickable) */
+.chips button.dead { opacity: .45; }
+.pager { display: flex; gap: var(--s2); align-items: center; justify-content: center; margin-top: var(--s4); color: var(--muted); }
+
+/* detail */
+.back-btn { background: transparent; color: var(--muted); padding-left: 0; font-weight: 500; }
+.back-btn:hover { color: var(--accent); filter: none; }
+.detail-head { display: flex; gap: var(--s4); margin-top: var(--s2); }
+.detail-head .poster {
+  width: 190px; height: 285px; aspect-ratio: 2/3; border-radius: var(--r-m); background: var(--bg2);
+  background-size: cover; background-position: center; border: 1px solid var(--border); flex: none;
+  box-shadow: var(--shadow-card);
+}
+.detail-meta p { margin: 5px 0; color: var(--muted); }
+.detail-meta p b { color: var(--text); font-weight: 500; }
+.detail-desc { margin-top: var(--s2); line-height: 1.75; color: var(--text); max-width: 900px; }
+.ep-grid { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.ep-grid button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); min-width: 74px; font-weight: 500; }
+.ep-grid button:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+.ep-grid button.dead { opacity: .45; }
+#detailBody h3.line-dead { opacity: .55; }
+
+/* player — video is the hero, chrome recedes */
+.play-layout { display: flex; gap: var(--s3); align-items: flex-start; }
+.play-main { flex: 1; min-width: 0; }
+.play-main h2 { margin: var(--s3) 0 var(--s2); transition: opacity .3s var(--ease); }
+#playMsg .switch-line-btn { margin-left: var(--s2); }
+.video-wrap { position: relative; background: #000; border-radius: var(--r-m); overflow: hidden; box-shadow: var(--shadow-pop); }
+/* 播放氛围光 (round 22, 方案 B)：小 canvas 垫在视频框身后向四周溢出，
+   只负责「光」——.video-wrap 自己 overflow:hidden，在框内放会被裁掉，
+   所以必须同级垫底再让框压上来。全屏时框是 fixed 盖满全屏，光无处
+   可溢，直接关掉。 */
+.video-stage { position: relative; }
+.video-stage .video-wrap { z-index: 1; }
+#ambientGlow { position: absolute; top: -26px; right: -26px; bottom: -26px; left: -26px; width: calc(100% + 52px); height: calc(100% + 52px); z-index: 0; display: block; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(42px) saturate(1.5); border-radius: var(--r-l); }
+#ambientGlow.on { opacity: .5; }
+body.fs-mode #ambientGlow { display: none; }
+
+/* 播放页撑满 + 整页氛围底衬 (round 23, 问题 1 的方案 1+2)：以前播放页
+   内容只占上半截，选集栏半路截断、视频下方留死黑，边框又硬又直所以
+   看着突兀。结构上让播放页至少撑满内容区高度：选集栏整高、栏内自己
+   滚动，视频组在左列里垂直居中；观感上再把氛围光放大成整页底衬
+   （#ambientBg 铺满播放页，极淡），空着的地方带着一点画面颜色，
+   不再是死黑一片。底衬只在播放页内，跟着氛围光开关走。
+   注意 .play-side 的 max-height 上限必须留着（按视口算，不能按内容
+   算）：第一版把上限去掉后，集数多的剧会让选集栏的内容高度反过来
+   把整行撑到几千像素，视频被垂直居中顶出大片空白（Si 2026-12-07
+   真机实测）。上限在，栏高由视口封顶、栏内滚动，行高才由视频列和
+   封顶后的栏高决定。 */
+#view-play { position: relative; min-height: 100%; }
+#view-play:not(.hidden) { display: flex; flex-direction: column; }
+#view-play .play-layout { flex: 1; align-items: stretch; }
+#view-play .play-main { display: flex; flex-direction: column; justify-content: center; }
+#view-play .play-side { max-height: calc(100vh - 132px); }
+#view-play > *:not(#ambientBg) { position: relative; z-index: 1; }
+#ambientBg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .8s var(--ease); filter: blur(60px) saturate(1.4) brightness(.55); }
+#ambientBg.on { opacity: .38; }
+body.fs-mode #ambientBg { display: none; }
+video { width: 100%; aspect-ratio: 16/9; display: block; background: #000; }
+
+/* true fullscreen: the video takes over the whole screen, alone.
+   The host window goes borderless-fullscreen (Go binding) and this
+   layout layer hides every other UI element, so one click on 全屏
+   is the real thing — no second click on the video's own controls. */
+body.fs-mode { overflow: hidden; }
+body.fs-mode .video-wrap {
+  /* longhands, not inset: Chrome 83 (TV box WebView) drops inset,
+     which left fullscreen video in the lower half (TV0 probe) */
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  width: auto; height: auto;
+  border-radius: 0; box-shadow: none; z-index: 200;
+}
+body.fs-mode video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
+body.fs-mode #sidebar, body.fs-mode #titlebar, body.fs-mode #playBack, body.fs-mode .play-side,
+body.fs-mode .play-main h2, body.fs-mode .play-controls, body.fs-mode #playMsg {
+  display: none !important;
+}
+.fs-exit {
+  display: none; position: absolute; top: 18px; right: 18px; z-index: 5;
+  background: rgba(18, 18, 26, .72); color: #fff; font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px; padding: 8px 18px;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+body.fs-mode .fs-exit { display: block; opacity: 1; transition: opacity .3s var(--ease); }
+body.fs-mode .play-layout.idle .fs-exit { opacity: 0; pointer-events: none; }
+body.fs-mode .play-layout.idle .video-wrap { cursor: none; }
+.play-controls { display: flex; gap: var(--s3); align-items: center; margin: var(--s2) 0; flex-wrap: wrap; transition: opacity .3s var(--ease); }
+.play-layout.idle .play-controls, .play-layout.idle .play-main h2 { opacity: .22; }
+.play-layout.idle video { cursor: none; }
+
+/* 自家播放控制条（替代浏览器自带控件）：自带控件的全屏按钮、焦点
+   陷阱和按键冲突都是页面管不住的，自家条所有元素都是普通页面
+   元素，行为完全归页面管。显隐跟 .play-layout.idle 走：播放中
+   空闲淡出，悬停画面或暂停时常驻。 */
+.video-wrap video { cursor: pointer; }
+.player-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
+  display: flex; align-items: center; gap: 10px;
+  padding: 26px 12px 9px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .68));
+  color: #fff; opacity: 1; transition: opacity .3s var(--ease);
+}
+.play-layout.idle .player-bar { opacity: 0; pointer-events: none; }
+.video-wrap:hover .player-bar, .video-wrap.paused .player-bar { opacity: 1; pointer-events: auto; }
+.pb-btn {
+  background: none; border: none; color: #fff; flex: none;
+  width: 32px; height: 32px; border-radius: 8px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.pb-btn:hover { background: rgba(255, 255, 255, .16); }
+.pb-btn.active { color: var(--accent); }
+/* 画中画按钮是播放器的常规功能，常驻控制条（2026-12-08 修复）：
+   round 25 曾把它归摸鱼模式管、没开摸鱼就不显示，Si 实测发现
+   「画中画没了」——它跟老板键是两回事，现已解绑，任何时候都能用。
+   只有老板键藏窗口时仍会先收掉画中画（不然小窗会暴露行踪）。 */
+#pbPip { display: flex; }
+.stealth-fish { vertical-align: -3px; color: var(--accent); }
+/* 开关样式 (round 25 v3)：Si 不要勾选框，要拨动开关。只换外观，
+   input 本体和 change 事件都不动。 */
+input.switch { appearance: none; -webkit-appearance: none; width: 40px; height: 22px; border-radius: 999px; background: var(--border); position: relative; cursor: pointer; vertical-align: middle; transition: background .2s var(--ease); flex: none; margin: 0; }
+input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); transition: left .2s var(--ease); }
+input.switch:checked { background: var(--accent); }
+input.switch:checked::after { left: 21px; }
+.pb-btn svg { width: 22px; height: 22px; display: block; }
+/* 控制条图标只准用边栏同款 .nav-ico 描边写法（svg 挂 nav-ico 类、
+   路径只写 d、上色全靠该类的 CSS）。诊断版实测（2026-12-05）：把
+   边栏房子图标原样放进控制条能正常显示，而填充式图标试过三条上色
+   通道（svg 继承 / 路径属性 / 路径类 CSS）都不出图，原因不明。
+   以后给控制条加图标，一律照 .nav-ico 来，别用填充图标。 */
+.pb-time { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .92; }
+.player-bar input[type="range"] {
+  -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px;
+  background: rgba(255, 255, 255, .35); outline: none; cursor: pointer; margin: 0;
+}
+.player-bar input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%;
+  background: #fff; border: none;
+}
+.player-bar input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; background: #fff; border: none;
+}
+.pb-seek { flex: 1; min-width: 60px; }
+.pb-vol { width: 64px; flex: none; }
+.play-side {
+  width: 300px; flex: none; background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--r-m); padding: var(--s3); max-height: 76vh; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.ep-list { display: flex; flex-direction: column; gap: 6px; }
+.side-label { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.ep-list button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); text-align: left; font-weight: 500; }
+.ep-list button:hover { border-color: var(--accent); filter: none; }
+.ep-list button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.chk { cursor: pointer; color: var(--text); }
+
+/* panels & source management */
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-m); padding: var(--s3); margin: var(--s3) 0; }
+/* 设置页底部的关于块：品牌猫大瓷砖＋名字＋一句小话，克制不抢戏 */
+.about-panel { display: flex; align-items: center; gap: var(--s3); }
+.about-cat {
+  width: 88px; height: 88px; flex: none; object-fit: contain;
+  background: #fff; border: 1px solid var(--border); border-radius: 16px;
+  padding: 6px; box-shadow: 0 1px 4px rgb(0 0 0 / .18);
+}
+.about-name { font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+.about-name span { color: var(--accent); }
+.about-text .hint { margin-top: 4px; }
+html.care .about-cat { width: 108px; height: 108px; border-radius: 18px; }
+.inline-form { display: flex; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); align-items: center; }
+.inline-form input[type="text"] { flex: 1; min-width: 180px; }
+.sub-row, .src-row {
+  display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3);
+  border: 1px solid var(--border); border-radius: var(--r-m); margin-bottom: var(--s2); background: var(--bg2);
+  transition: border-color .18s var(--ease);
+}
+.sub-row:hover, .src-row:hover { border-color: var(--accent); border-color: color-mix(in srgb, var(--accent), transparent 55%); }
+.sub-row .grow, .src-row .grow { flex: 1; min-width: 0; }
+.sub-row .url, .src-row .url { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag { font-size: 11px; background: var(--accent-soft); color: var(--text); border-radius: 999px; padding: 1px 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border); flex: none; }
+.dot.ok { background: #4caf7d; }
+.dot.fail { background: #d84f57; }
+.switch { position: relative; width: 40px; height: 23px; flex: none; }
+.switch input { opacity: 0; width: 100%; height: 100%; position: absolute; margin: 0; cursor: pointer; }
+.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch .track { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--border); border-radius: 999px; transition: background-color .18s var(--ease); pointer-events: none; }
+.switch .track::after { content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: left .18s var(--ease); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.switch input:checked + .track { background: var(--accent-fill); }
+.switch input:checked + .track::after { left: 20px; }
+.btn-row { display: flex; gap: var(--s2); margin-top: var(--s2); }
+.danger-zone { border-color: rgba(216, 79, 87, .4); }
+
+/* settings */
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: var(--s2); }
+.swatches button { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 2px solid transparent; }
+.swatches button:hover { transform: scale(1.08); filter: none; }
+.swatches button.active { border-color: var(--text); }
+.fld { display: block; margin: 6px 0; color: var(--muted); }
+.fld select, .fld input { margin-left: var(--s2); }
+/* segmented picker （关怀模式档位）: a pill track, one filled segment */
+.seg { display: inline-flex; gap: 2px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 999px; padding: 3px; }
+.seg button { background: transparent; color: var(--muted); border: none; border-radius: 999px; padding: 7px 20px; font-weight: 500; }
+.seg button:hover { color: var(--text); filter: none; }
+.seg button.active { background: var(--accent-fill); color: #fff; font-weight: 600; }
+/* 设置页底部的应用条：吸底常驻，改动攒着没生效时按钮亮起来提醒 */
+/* 「应用并生效」条：原先是 sticky 悬停在视口底部，滚动时一直跟着
+   飘、还会盖住下面的按钮（检查更新就被它压过，Si 2026-12-08 实测
+   指出）。改回普通流内块，老老实实待在设置页最底部，不跟随滚动。 */
+.settings-actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--s2);
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-m);
+  padding: var(--s2) var(--s3); margin: var(--s3) 0; box-shadow: var(--shadow-card);
+}
+#applySettingsBtn { background: var(--input-bg); color: var(--muted); border-color: var(--border); font-weight: 500; }
+#applySettingsBtn:hover { border-color: var(--muted); filter: none; }
+#applySettingsBtn.dirty { background: var(--accent-fill); color: #fff; border-color: transparent; font-weight: 600; }
+#applySettingsBtn.dirty:hover { filter: brightness(1.09); }
+
+/* modal & toast — overlay materials, used sparingly */
+.modal {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  background: rgba(0,0,0,.5); z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+}
+.modal-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-l);
+  padding: var(--s4); max-width: 440px; margin: 0 var(--s3); box-shadow: var(--shadow-pop);
+  animation: viewIn .18s var(--ease);
+}
+.modal-text { line-height: 1.8; margin: 0 0 var(--s3); }
+.upd-bar-track { height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; margin: 10px 0 6px; }
+.upd-bar { height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .3s; }
+#resetCancel { background: var(--input-bg); color: var(--text); border-color: var(--border); font-weight: 500; }
+#resetCancel:hover { border-color: var(--muted); filter: none; }
+.toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+  background: var(--bar-bg); color: var(--text); border: 1px solid var(--accent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  padding: 9px 18px; border-radius: 999px; z-index: 60; font-size: 13px;
+  box-shadow: var(--shadow-card);
+}
+
+/* 关怀模式 (care mode): for older viewers — three tiers （轻度/中度/重度）,
+   picked in 设置， toggled by the sidebar heart. applySettings puts
+   .care plus exactly one of .care-light/.care-medium/.care-heavy on
+   <html>; each tier below is a full override set (the stylesheet is
+   px-based, so explicit overrides rather than a root-size bump).
+   中度 is the original round-7 sizing (~+25%); 轻度 ≈ +15%, 重度 ≈
+   +40%. Tap targets never drop below 44px in any tier (48px at
+   heavy), and --muted is pulled toward the main text color — one
+   notch per tier — because grey-on-dark is the first thing ageing
+   eyes lose. Everything layers over any theme preset / dark / light /
+   custom color combination: only sizes, spacing, target sizes and
+   --muted change. */
+html.care .detail-meta p { margin: 8px 0; }
+
+/* —— 轻度 (light, ≈ +15%) —— */
+html.care-light[data-theme="dark"] { --muted: #b8b8cc; }
+html.care-light[data-theme="light"] { --muted: #565668; }
+html.care-light body { font-size: 16px; line-height: 1.55; }
+html.care-light h2 { font-size: 23px; }
+html.care-light h3 { font-size: 17px; }
+html.care-light h2 small, html.care-light .hint { font-size: 14px; }
+html.care-light button {
+  font-size: 15px; line-height: 1.55; min-height: 44px; padding: 9px 18px;
+}
+html.care-light input[type="text"], html.care-light input[type="number"], html.care-light select {
+  font-size: 15px; min-height: 44px; padding: 9px 13px;
+}
+html.care-light .logo { font-size: 23px; }
+html.care-light .logo-cat { width: 40px; height: 40px; border-radius: 11px; }
+html.care-light .care-btn { min-height: 44px; }
+html.care-light .care-btn svg { width: 24px; height: 24px; }
+html.care-light #searchForm input { width: 340px; }
+html.care-light #sidebar { width: 232px; }
+html.care-light #shell.play-view #sidebar { width: 76px; }
+html.care-light .grid, html.care-light .card-row {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+html.care-light .card .name { font-size: 15px; }
+html.care-light .card .sub { font-size: 13px; }
+html.care-light .card .poster .rem { font-size: 13px; padding: 2px 8px; }
+html.care-light .card .poster.noimg { font-size: 15px; }
+html.care-light .empty { font-size: 16px; }
+html.care-light .status-chip { font-size: 13px; padding: 4px 11px; }
+html.care-light .err-note { font-size: 14px; }
+html.care-light .src-group-title { font-size: 17px; }
+html.care-light .src-group-title .badge { font-size: 14px; }
+html.care-light .chips button { min-height: 44px; font-size: 15px; padding: 8px 16px; }
+html.care-light .ep-grid button { min-height: 44px; min-width: 78px; font-size: 15px; }
+html.care-light .side-label { font-size: 14px; }
+html.care-light .ep-list button { min-height: 44px; font-size: 15px; padding: 9px 12px; }
+html.care-light .play-side { width: 320px; }
+html.care-light .sub-row .url, html.care-light .src-row .url { font-size: 13px; }
+html.care-light .tag { font-size: 13px; padding: 2px 9px; }
+html.care-light .chk input[type="checkbox"] { width: 19px; height: 19px; }
+html.care-light .switch { width: 48px; height: 27px; }
+html.care-light .switch .track::after { width: 21px; height: 21px; }
+html.care-light .switch input:checked + .track::after { left: 24px; }
+html.care-light .swatches button { width: 44px; height: 44px; }
+html.care-light .modal-card { max-width: 500px; }
+html.care-light .toast { font-size: 15px; padding: 11px 20px; }
+
+/* —— 中度 (medium, ≈ +25% — the original round-7 sizing) —— */
+html.care-medium[data-theme="dark"] { --muted: #c8c8da; }
+html.care-medium[data-theme="light"] { --muted: #48485c; }
+html.care-medium body { font-size: 17.5px; line-height: 1.6; }
+html.care-medium h2 { font-size: 25px; }
+html.care-medium h3 { font-size: 19px; }
+html.care-medium h2 small, html.care-medium .hint { font-size: 15px; }
+html.care-medium button {
+  font-size: 16px; line-height: 1.55; min-height: 44px; padding: 10px 20px;
+}
+html.care-medium input[type="text"], html.care-medium input[type="number"], html.care-medium select {
+  font-size: 16px; min-height: 44px; padding: 10px 14px;
+}
+html.care-medium .logo { font-size: 25px; }
+html.care-medium .logo-cat { width: 44px; height: 44px; border-radius: 12px; }
+html.care-medium .care-btn { min-height: 44px; }
+html.care-medium .care-btn svg { width: 25px; height: 25px; }
+html.care-medium #searchForm input { width: 360px; }
+html.care-medium #sidebar { width: 248px; }
+html.care-medium #shell.play-view #sidebar { width: 84px; }
+html.care-medium .grid, html.care-medium .card-row {
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+}
+html.care-medium .card .name { font-size: 16px; }
+html.care-medium .card .sub { font-size: 14px; }
+html.care-medium .card .poster .rem { font-size: 14px; padding: 2px 8px; }
+html.care-medium .card .poster.noimg { font-size: 16px; }
+html.care-medium .empty { font-size: 17.5px; }
+html.care-medium .status-chip { font-size: 14px; padding: 4px 12px; }
+html.care-medium .err-note { font-size: 15px; }
+html.care-medium .src-group-title { font-size: 19px; }
+html.care-medium .src-group-title .badge { font-size: 15px; }
+html.care-medium .chips button { min-height: 44px; font-size: 16px; padding: 8px 18px; }
+html.care-medium .ep-grid button { min-height: 44px; min-width: 84px; font-size: 16px; }
+html.care-medium .side-label { font-size: 15px; }
+html.care-medium .ep-list button { min-height: 44px; font-size: 16px; padding: 10px 12px; }
+html.care-medium .play-side { width: 340px; }
+html.care-medium .sub-row .url, html.care-medium .src-row .url { font-size: 14px; }
+html.care-medium .tag { font-size: 14px; padding: 2px 10px; }
+html.care-medium .chk input[type="checkbox"] { width: 20px; height: 20px; }
+html.care-medium .switch { width: 52px; height: 30px; }
+html.care-medium .switch .track::after { width: 24px; height: 24px; }
+html.care-medium .switch input:checked + .track::after { left: 25px; }
+html.care-medium .swatches button { width: 44px; height: 44px; }
+html.care-medium .modal-card { max-width: 520px; }
+html.care-medium .toast { font-size: 16px; padding: 12px 22px; }
+
+/* —— 重度 (heavy, ≈ +40%) —— */
+html.care-heavy[data-theme="dark"] { --muted: #d4d4e4; }
+html.care-heavy[data-theme="light"] { --muted: #3e3e52; }
+html.care-heavy body { font-size: 20px; line-height: 1.65; }
+html.care-heavy h2 { font-size: 28px; }
+html.care-heavy h3 { font-size: 21px; }
+html.care-heavy h2 small, html.care-heavy .hint { font-size: 16px; }
+html.care-heavy button {
+  font-size: 18px; line-height: 1.6; min-height: 48px; padding: 12px 22px;
+}
+html.care-heavy input[type="text"], html.care-heavy input[type="number"], html.care-heavy select {
+  font-size: 18px; min-height: 48px; padding: 11px 15px;
+}
+html.care-heavy .logo { font-size: 28px; }
+html.care-heavy .logo-cat { width: 48px; height: 48px; border-radius: 13px; }
+html.care-heavy .care-btn { min-height: 48px; }
+html.care-heavy .care-btn svg { width: 28px; height: 28px; }
+html.care-heavy #searchForm input { width: 380px; }
+html.care-heavy #sidebar { width: 264px; }
+html.care-heavy #shell.play-view #sidebar { width: 92px; }
+html.care-heavy .grid, html.care-heavy .card-row {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+html.care-heavy .card .name { font-size: 18px; }
+html.care-heavy .card .sub { font-size: 15px; }
+html.care-heavy .card .poster .rem { font-size: 15px; padding: 3px 9px; }
+html.care-heavy .card .poster.noimg { font-size: 18px; }
+html.care-heavy .empty { font-size: 20px; }
+html.care-heavy .status-chip { font-size: 15px; padding: 5px 13px; }
+html.care-heavy .err-note { font-size: 16px; }
+html.care-heavy .src-group-title { font-size: 21px; }
+html.care-heavy .src-group-title .badge { font-size: 16px; }
+html.care-heavy .chips button { min-height: 48px; font-size: 18px; padding: 9px 20px; }
+html.care-heavy .ep-grid button { min-height: 48px; min-width: 96px; font-size: 18px; }
+html.care-heavy .side-label { font-size: 16px; }
+html.care-heavy .ep-list button { min-height: 48px; font-size: 18px; padding: 11px 13px; }
+html.care-heavy .play-side { width: 380px; }
+html.care-heavy .sub-row .url, html.care-heavy .src-row .url { font-size: 15px; }
+html.care-heavy .tag { font-size: 15px; padding: 3px 11px; }
+html.care-heavy .chk input[type="checkbox"] { width: 22px; height: 22px; }
+html.care-heavy .switch { width: 58px; height: 34px; }
+html.care-heavy .switch .track::after { width: 28px; height: 28px; }
+html.care-heavy .switch input:checked + .track::after { left: 27px; }
+html.care-heavy .swatches button { width: 48px; height: 48px; }
+html.care-heavy .modal-card { max-width: 560px; }
+html.care-heavy .toast { font-size: 17px; padding: 13px 24px; }
+
+/* motion: honor reduced-motion everywhere */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  .card:hover { transform: none; }
+  .swatches button:hover { transform: none; }
+}
+
+/* aspect-ratio 兜底 (Chrome <88)：海报与视频框用 padding 比例撑高。
+   现代内核走 aspect-ratio 原路，这块完全不生效。 */
+@supports not (aspect-ratio: 2 / 3) {
+  .card .poster::before { content: ""; display: block; padding-top: 150%; }
+  .card .poster .rem { position: absolute; left: 6px; bottom: 6px; }
+  .video-wrap::before { content: ""; display: block; padding-top: 56.25%; }
+  .video-wrap video { position: absolute; top: 0; right: 0; bottom: 0; left: 0; height: 100%; }
+  body.fs-mode .video-wrap::before { display: none; }
+}
+
+/* ---------- responsive: phone / landscape / tablet ----------
+   同一套界面按视口宽度流式适配，桌面宽度（>1024）零改动：
+   - ≤1024 平板：网格加密，侧栏保留
+   - ≤720 手机竖屏：侧栏变形为底部标签栏（DOM 不动，纯 CSS 换向），
+     搜索整行，网格约 3 列，播放页上下排布
+   - 矮高横屏（手机横屏）：侧栏收成图标轨，视频按高度封顶
+   这也是以后 TV 视口缩放的地基：断点只认宽度/高度，不认设备。 */
+@media (max-width: 1024px) {
+  .grid, .card-row { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  /* shell 换向：内容在上、导航沉底 */
+  #shell { flex-direction: column-reverse; }
+  #shell #sidebar {
+    width: auto; flex-direction: row; align-items: stretch;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    border-right: none; border-top: 1px solid var(--border);
+    background: var(--bar-bg);
+  }
+  #sidebar .logo { display: none; }
+  #mainNav { flex: 1; flex-direction: row; gap: 0; }
+  #mainNav button {
+    flex: 1; flex-direction: column; gap: 3px; justify-content: center;
+    padding: 7px 2px 5px; min-height: 54px;
+    font-size: 11px; text-align: center; border-radius: 10px;
+  }
+  html.care #mainNav button { font-size: 12.5px; }
+  #mainNav .nav-ico { width: 22px; height: 22px; }
+  .sidebar-foot { margin: 0; padding: 0; display: flex; }
+  #sidebar .care-btn {
+    flex-direction: column; gap: 3px; width: auto; justify-content: center;
+    padding: 7px 10px 5px; min-height: 54px;
+  }
+  .care-btn .care-label { display: none; }
+  .care-btn svg { width: 22px; height: 22px; }
+  /* 播放页在窄屏不再收侧栏（已经是底栏了），标签照常显示 */
+  #shell.play-view #sidebar {
+    width: auto; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  #shell.play-view .nav-label { display: block; }
+  #shell.play-view #mainNav button, #shell.play-view .care-btn { justify-content: center; }
+
+  /* 搜索整行 */
+  /* 右侧留出窗口按钮的位置（桌面窄窗口）；触控设备在下面收回 */
+  #titlebar { height: auto; padding: 10px 150px 10px 12px; gap: 0; }
+  #searchForm { flex: 1; }
+  #titlebar #searchForm input {
+    flex: 1; width: auto; min-width: 0;
+    font-size: 16px; padding: 10px 12px;
+  }
+  #searchForm button { flex: none; white-space: nowrap; padding: 10px 16px; }
+  .titlebar-spacer { display: none; }
+
+  main { padding: 12px 12px 28px; }
+  /* 窄屏 shell 是纵向 flex：内容列和滚动区都必须允许收缩，
+     否则 min-height:auto 会按全部内容撑高，把标题/搜索顶出屏幕，
+     且 main 与内容等高、没有任何可滚动余量（test2 真机反馈）。 */
+  #content, main { min-height: 0; }
+  .pager {
+    flex-wrap: nowrap; gap: 6px; width: 100%; font-size: 12px;
+  }
+  .pager button {
+    flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; min-height: 40px;
+  }
+  .pager span {
+    flex: 1 1 auto; min-width: 0; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  h2 { font-size: 18px; margin: 12px 0; }
+  .grid, .card-row {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px;
+  }
+  .card .name { font-size: 12px; }
+  .chips { gap: 8px; }
+  .chips button { padding: 8px 14px; min-height: 38px; }
+  .toolbar { flex-wrap: wrap; }
+
+  .detail-head { gap: 14px; }
+  .detail-head .poster { width: 118px; height: 177px; }
+  .ep-grid button { min-width: 64px; min-height: 42px; flex: 1 1 64px; }
+
+  /* 播放页上下排布：视频在上、线路/选集在下整行。窄屏不沿用桌面
+     的整页撑满+垂直居中，视频紧跟返回按钮，避免被长选集顶出视口。 */
+  #view-play { min-height: 0; }
+  #view-play .play-layout { flex: none; }
+  #view-play .play-main { justify-content: flex-start; }
+  .video-wrap { width: 100%; }
+  .play-layout { flex-direction: column; gap: 12px; }
+  #view-play .play-side, .play-side { width: auto; max-height: none; }
+  .ep-list {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px;
+  }
+  .ep-list button { min-height: 42px; }
+  .pb-btn { width: 40px; height: 40px; }
+  .pb-vol { display: none; }
+  .play-controls { gap: 10px; }
+  .play-controls .mini-btn { min-height: 40px; }
+  #ambientGlow { display: none; }
+
+  .panel { padding: 14px; }
+  .inline-form input[type="text"] { min-width: 0; flex: 1 1 150px; }
+  .sub-row, .src-row { flex-wrap: wrap; }
+  .about-cat { width: 64px; height: 64px; }
+  .seg button { padding: 7px 14px; }
+  .modal-card { max-width: calc(100vw - 32px); padding: 20px; }
+  .toast { bottom: 84px; max-width: calc(100vw - 32px); text-align: center; }
+}
+
+/* 手机横屏等矮高视口：侧栏收图标轨，视频按高度封顶不溢出 */
+@media (min-width: 721px) and (max-height: 520px) {
+  #shell #sidebar { width: 68px; padding-left: 4px; padding-right: 4px; }
+  #sidebar .logo { font-size: 0; justify-content: center; padding-left: 0; padding-right: 0; }
+  #mainNav button { justify-content: center; }
+  #mainNav .nav-label, .care-label { display: none; }
+  #sidebar .care-btn { justify-content: center; }
+  #titlebar { height: 48px; }
+  main { padding: 12px 16px 28px; }
+  .video-wrap { max-width: calc((100vh - 150px) * 16 / 9); margin: 0 auto; }
+}
+
+/* 触控设备：没有 hover，删除钮常显且放大；窗口按钮在窄屏触控下藏起
+   （桌面窄窗口 pointer 是 fine，关闭钮照常钉在右上角不动） */
+@media (pointer: coarse) {
+  .hist-del { opacity: 1; width: 28px; height: 28px; }
+}
+@media (max-width: 720px) and (pointer: coarse) {
+  .win-controls { display: none; }
+  #titlebar { padding-right: 12px; }
+}
+
+/* Android 壳通过 ?platform=android 明确标记平台（不用宽度猜）：
+   手机版不提供摸鱼模式，设置面板永不出现；桌面窄窗口不受影响。 */
+body.platform-android #stealthPanel { display: none !important; }
+/* 安卓端没有对应宿主能力：软件更新面板、官方网站按钮是死入口
+   （test7 审计），直接隐藏，桌面不变。配置备份 test8 起走系统
+   文件选择器（SAF），面板在安卓放行。 */
+body.platform-android #updatePanel,
+body.platform-android #officialSiteBtn { display: none !important; }
+
+/* ---------- test4: player/layout redesign (DESIGN.md) ----------
+   借 B站/YouTube/优酷移动端结构：播放页视频全宽吸顶、标题与控制
+   在下方整齐排布、选集紧凑网格、分类横滑 chip 行、首页双列流。
+   桌面宽度（>1024）零改动；全屏/PiP 的布局层对所有宽度生效。 */
+
+/* 全屏必须真铺满：矮高横屏的视频封顶宽度在全屏时解除，
+   只留视频自身比例的黑边（test3 横屏大黑边根因）。 */
+body.fs-mode .video-wrap { max-width: none; margin: 0; }
+body.fs-mode .player-bar { padding-left: 16px; padding-right: 16px; }
+/* 安卓音量走硬件键，滑杆在控制条里只会挤掉图标（test3 截断） */
+body.platform-android .pb-vol { display: none; }
+
+/* 原生画中画窗口里只剩视频本身 */
+body.pip-mode #sidebar, body.pip-mode #titlebar, body.pip-mode #playBack,
+body.pip-mode .play-side, body.pip-mode .play-main h2,
+body.pip-mode .play-controls, body.pip-mode #playMsg,
+body.pip-mode .player-bar, body.pip-mode .fs-exit { display: none !important; }
+body.pip-mode .video-wrap {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  width: auto; height: auto;
+  max-width: none; margin: 0; border-radius: 0; box-shadow: none; z-index: 200;
+}
+body.pip-mode video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
+
+@media (max-width: 720px) {
+  /* 播放页：搜索栏与底栏让位，视频是唯一主角（B站/YouTube 式） */
+  body.view-play-active #titlebar { display: none; }
+  body.view-play-active #sidebar { display: none; }
+  /* display:contents 让视频舞台与选集同属一列，吸顶才能贯穿全页 */
+  #view-play .play-layout, #view-play .play-main { display: contents; }
+  #view-play .video-stage {
+    position: sticky; top: 0; z-index: 30;
+    margin: 0 -12px; background: #000;
+  }
+  #view-play .video-wrap { border-radius: 0; box-shadow: none; }
+  #playBack { align-self: flex-start; min-height: 44px; padding: 8px 4px; }
+  #playTitle { font-size: 17px; line-height: 1.4; margin: 14px 0 10px; }
+
+  /* 控制行整齐两行：上行 上集/下集/全屏，下行 倍速/自动连播 */
+  .play-controls {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;
+    align-items: stretch; margin: 0 0 10px;
+  }
+  .play-controls #prevEp { order: 1; }
+  .play-controls #nextEp { order: 2; }
+  .play-controls #fsBtn { order: 3; }
+  .play-controls label:first-child {
+    order: 4; display: flex; align-items: center; gap: 6px; color: var(--muted);
+  }
+  .play-controls label:first-child select { flex: 1; min-width: 0; min-height: 44px; }
+  .play-controls .chk {
+    order: 5; grid-column: span 2; display: flex; align-items: center; gap: 8px;
+    min-height: 44px;
+  }
+  .play-controls .chk input { width: 20px; height: 20px; flex: none; }
+  .play-controls .mini-btn { min-height: 44px; padding: 10px 6px; }
+
+  /* 线路横滑一行，选集紧凑 4 列 */
+  #playLines {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #playLines::-webkit-scrollbar { display: none; }
+  #playLines button { flex: none; min-height: 40px; }
+  #view-play .play-side { padding: 12px; margin-bottom: 8px; }
+  .ep-list { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .ep-list .side-label { grid-column: 1 / -1; }
+  .ep-list button {
+    min-height: 44px; padding: 10px 2px; text-align: center;
+    font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ep-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .ep-grid button { min-width: 0; min-height: 44px; padding: 10px 2px; font-size: 13px; }
+
+  /* 视频内控制条：图标全可见，进度条吃剩余宽度 */
+  .player-bar { gap: 6px; padding: 24px 8px 8px; }
+  .pb-btn { width: 38px; height: 38px; }
+  .pb-time { font-size: 11px; }
+  .pb-seek { min-width: 36px; }
+
+  /* 首页双列卡片流；分类 chip 顶部横滑一行 */
+  #hotGrid, #continueGrid { grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+  #hotGrid .card .name, #continueGrid .card .name { font-size: 13px; }
+  #browseCats {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #browseCats::-webkit-scrollbar { display: none; }
+  #browseCats button { flex: none; min-height: 44px; }
+  .chips button { min-height: 44px; }
+}
+
+/* 矮高横屏播放页同样收起搜索栏，给视频让高 */
+@media (min-width: 721px) and (max-height: 520px) {
+  body.view-play-active #titlebar { display: none; }
+  .player-bar { gap: 6px; }
+  .pb-btn { width: 38px; height: 38px; }
+}
+
+/* ---------- test5: landscape player + Android history panel ----------
+   横屏退出全屏后落在播放页：旧布局是桌面双列硬挤（图标轨 +
+   55% 视频 + 300px 大按钮选集栏），test4 真机反馈「有点乱」。
+   横屏播放页改为视频主导：侧栏/搜索栏让位，视频吃满可用高度，
+   右侧选集面板收窄成紧凑双列，标题与控制行单行排布。
+   只作用于矮高横屏（手机横屏），桌面宽度零改动。 */
+body.platform-android #historyDirPanel { display: none !important; }
+
+@media (min-width: 721px) and (max-width: 1024px) and (max-height: 520px) {
+  /* 分类标签横滑一行；详情海报按矮高收缩，避免一屏只剩海报 */
+  #browseCats {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #browseCats::-webkit-scrollbar { display: none; }
+  #browseCats button { flex: none; min-height: 40px; }
+  .detail-head { gap: 16px; }
+  .detail-head .poster { width: 132px; height: 198px; }
+
+  /* 播放页：导航全部让位给视频（同竖屏播放页的取向） */
+  body.view-play-active #sidebar { display: none; }
+  body.view-play-active main { padding: 8px; }
+  #view-play { min-height: 0; height: 100%; }
+  #view-play #playBack {
+    position: absolute; top: 8px; left: 8px; right: auto; z-index: 40;
+    width: fit-content; align-self: flex-start;
+    min-height: 36px; padding: 6px 14px; border-radius: 999px;
+    background: rgba(18, 18, 26, .66); color: #fff;
+    border: 1px solid rgba(255, 255, 255, .22);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  }
+  #view-play .play-layout {
+    flex: 1; min-height: 0; gap: 10px; align-items: stretch;
+  }
+  #view-play .play-main {
+    justify-content: flex-start; min-height: 0;
+  }
+  #view-play .video-stage { flex: 1; min-height: 0; }
+  #ambientGlow { display: none; }
+  #view-play .video-wrap {
+    width: 100%; height: 100%; max-width: none; margin: 0;
+  }
+  #view-play video {
+    width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain;
+  }
+  #playTitle {
+    flex: none; font-size: 15px; line-height: 1.35; margin: 6px 0 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .play-controls {
+    flex: none; flex-wrap: nowrap; gap: 6px; margin: 6px 0 0;
+  }
+  .play-controls label {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--muted); white-space: nowrap;
+  }
+  .play-controls label select { min-height: 36px; padding: 6px 8px; }
+  .play-controls .chk { gap: 6px; min-height: 36px; }
+  .play-controls .chk input { width: 18px; height: 18px; flex: none; }
+  .play-controls .mini-btn {
+    min-height: 36px; padding: 6px 12px; white-space: nowrap;
+  }
+  #playMsg { flex: none; }
+  #playMsg:empty { display: none; }
+
+  /* 右侧面板收窄：线路横滑，选集紧凑双列、栏内滚动 */
+  #view-play .play-side {
+    width: 224px; max-height: none; padding: 10px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #playLines {
+    flex: none; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #playLines::-webkit-scrollbar { display: none; }
+  #playLines button { flex: none; min-height: 36px; padding: 6px 12px; }
+  .ep-list {
+    flex: 1; min-height: 0; overflow-y: auto;
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 8px; align-content: start;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  .ep-list .side-label { grid-column: 1 / -1; }
+  .ep-list button {
+    min-height: 40px; padding: 8px 2px; text-align: center;
+    font-size: 13px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* 视频内控制条：图标全可见，进度条吃剩余宽度 */
+  .player-bar { gap: 5px; padding: 20px 8px 7px; }
+  .pb-btn { width: 36px; height: 36px; }
+  .pb-time { font-size: 11px; }
+  .pb-seek { min-width: 20px; }
+}
+
+/* ---------- test10: pad 竖屏（721–1024 宽、非矮高） ----------
+   审计实测：pad 竖屏播放页是桌面双列硬挤，视频只有屏宽 47%、
+   被 300px 选集栏挤压且上下死黑，关怀重度时控制条图标被切。
+   改为与手机竖屏同取向：视频全宽吸顶、标题/控制/选集在下方，
+   侧栏保留。pad 横屏与桌面宽度零改动。 */
+@media (min-width: 721px) and (max-width: 1024px) and (min-height: 521px) {
+  /* 网格列数跳变平滑：124px 下限时 800 宽 3 列/820 宽 4 列，
+     卡宽 168→127 跳一截；118px 下限两边同为 4 列约 127px。 */
+  .grid, .card-row { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+
+  /* 分类标签横滑一行（此前只覆盖 ≤720 与矮横屏，pad 竖屏
+     64 个 chip 换行铺 10 行占 40% 屏高） */
+  #browseCats {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #browseCats::-webkit-scrollbar { display: none; }
+  #browseCats button { flex: none; }
+
+  /* 搜索框 16px：安卓 WebView 聚焦自动放大页面（手机已修，pad 补上） */
+  #titlebar #searchForm input { font-size: 16px; }
+
+  /* 播放页上下排布：视频全宽吸顶，选集整行在下方 */
+  #view-play { min-height: 0; }
+  #view-play .play-layout, #view-play .play-main { display: contents; }
+  #view-play .video-stage {
+    position: sticky; top: 0; z-index: 30;
+    margin: 0 -24px; background: #000;
+  }
+  #view-play .video-wrap { border-radius: 0; box-shadow: none; }
+  #playBack { align-self: flex-start; min-height: 44px; padding: 8px 4px; }
+  #playTitle { margin: 14px 0 10px; }
+  .play-controls .mini-btn { min-height: 44px; }
+  .play-controls label select { min-height: 44px; }
+  #view-play .play-side, .play-side {
+    width: auto; max-height: none; padding: 12px; margin-bottom: 8px;
+  }
+  #playLines {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #playLines::-webkit-scrollbar { display: none; }
+  #playLines button { flex: none; min-height: 44px; }
+  .ep-list {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+  }
+  .ep-list .side-label { grid-column: 1 / -1; }
+  .ep-list button {
+    min-height: 44px; padding: 10px 2px; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ep-grid button { min-height: 44px; }
+
+  /* 控制条防截断（关怀重度字号大时图标曾被右边缘切掉）：
+     间距收紧、进度条可缩到 24px，图标永远全可见 */
+  .player-bar { gap: 6px; padding: 24px 10px 8px; }
+  .pb-btn { width: 38px; height: 38px; }
+  .pb-time { font-size: 11px; }
+  .pb-seek { min-width: 24px; }
+}
+
+/* pad 触控目标 ≥44px（只认触控指针，桌面窄窗口鼠标界面不变） */
+@media (min-width: 721px) and (max-width: 1024px) and (pointer: coarse) {
+  #mainNav button { min-height: 44px; }
+  .chips button { min-height: 44px; }
+  #titlebar #searchForm input { min-height: 44px; }
+  #searchForm button { min-height: 44px; }
+  .back-btn { min-height: 44px; }
+  .pager button { min-height: 44px; }
+  .care-btn { min-height: 44px; }
+}
+
+/* ---------- TV1: TV mode, truly fluid across screens ----------
+   The shell marks the TV package with ?platform=tv (app.js adds
+   .platform-tv; .platform-android stays on too, so stealth/update
+   hiding keeps working). Nothing here is keyed to one resolution:
+   --tv-u is 1% of the smaller of viewport width and 16:9 height,
+   and every TV size is a clamp() around a multiple of it, so
+   960x540 / 1280x720 / 1920x1080 / 3840x2160 CSS viewports all
+   scale continuously with sane floors and caps. clamp/min are
+   Chrome 79+, calc multiplication is ancient; no calc division
+   (Chrome 111+) anywhere. Baseline: at 1280 CSS px the sizes land
+   near the TV0 probe look (sidebar ~215px, 6 poster columns),
+   just a notch larger for 10-foot reading. */
+body.platform-tv {
+  --tv-u: min(1vw, 1.7778vh);
+  --s1: clamp(3px, calc(var(--tv-u) * .34), 9px);
+  --s2: clamp(6px, calc(var(--tv-u) * .68), 18px);
+  --s3: clamp(10px, calc(var(--tv-u) * 1.35), 34px);
+  --s4: clamp(14px, calc(var(--tv-u) * 1.9), 44px);
+  --s5: clamp(18px, calc(var(--tv-u) * 2.6), 60px);
+  --r-s: clamp(7px, calc(var(--tv-u) * .68), 16px);
+  --r-m: clamp(10px, calc(var(--tv-u) * 1), 24px);
+  --r-l: clamp(12px, calc(var(--tv-u) * 1.35), 32px);
+  --tv-card-min: clamp(100px, calc(var(--tv-u) * 10.4), 252px);
+  --tv-sidebar: clamp(148px, calc(var(--tv-u) * 16.8), 340px);
+  font-size: clamp(12px, calc(var(--tv-u) * 1.25), 30px);
+}
+/* care tiers still enlarge on TV, proportionally instead of px */
+html.care-light body.platform-tv { font-size: clamp(13.5px, calc(var(--tv-u) * 1.44), 34px); }
+html.care-medium body.platform-tv { font-size: clamp(15px, calc(var(--tv-u) * 1.56), 37px); }
+html.care-heavy body.platform-tv { font-size: clamp(17px, calc(var(--tv-u) * 1.78), 42px); }
+
+/* overscan safe area ~3% on every side; fullscreen video is fixed
+   to the viewport and deliberately escapes this padding */
+body.platform-tv #shell { padding: 2.6vh 3vw; }
+body.platform-tv #shell #sidebar { width: var(--tv-sidebar); }
+body.platform-tv #shell.play-view #sidebar {
+  width: clamp(56px, calc(var(--tv-u) * 5.6), 120px);
+}
+body.platform-tv main { max-width: none; }
+body.platform-tv h2 { font-size: clamp(17px, calc(var(--tv-u) * 1.72), 40px); }
+body.platform-tv h3 { font-size: clamp(14px, calc(var(--tv-u) * 1.3), 30px); }
+body.platform-tv h2 small, body.platform-tv .hint { font-size: .82em; }
+body.platform-tv button,
+body.platform-tv input[type="text"],
+body.platform-tv input[type="number"],
+body.platform-tv select { font-size: .96em; }
+body.platform-tv button { padding: .55em 1.1em; }
+body.platform-tv .logo { font-size: clamp(17px, calc(var(--tv-u) * 1.72), 40px); }
+body.platform-tv .logo-cat {
+  width: clamp(30px, calc(var(--tv-u) * 2.9), 68px);
+  height: clamp(30px, calc(var(--tv-u) * 2.9), 68px);
+}
+body.platform-tv #mainNav button,
+body.platform-tv .care-btn {
+  font-size: 1em; padding: .62em var(--s2);
+  min-height: clamp(40px, calc(var(--tv-u) * 3.6), 84px);
+}
+body.platform-tv .nav-ico {
+  width: clamp(17px, calc(var(--tv-u) * 1.6), 38px);
+  height: clamp(17px, calc(var(--tv-u) * 1.6), 38px);
+}
+body.platform-tv .care-btn svg {
+  width: clamp(19px, calc(var(--tv-u) * 1.8), 42px);
+  height: clamp(19px, calc(var(--tv-u) * 1.8), 42px);
+}
+body.platform-tv #titlebar { height: clamp(48px, calc(var(--tv-u) * 4.6), 104px); }
+body.platform-tv #searchForm input { width: clamp(220px, calc(var(--tv-u) * 26), 560px); }
+
+/* poster grid: column count follows width on its own */
+body.platform-tv .grid {
+  grid-template-columns: repeat(auto-fill, minmax(var(--tv-card-min), 1fr));
+}
+body.platform-tv .card-row {
+  grid-template-columns: repeat(auto-fill,
+    minmax(var(--tv-card-min), calc(var(--tv-card-min) * 1.45)));
+}
+body.platform-tv .card .name { font-size: .94em; }
+body.platform-tv .card .sub { font-size: .8em; }
+body.platform-tv .card .poster .rem { font-size: .8em; }
+body.platform-tv .detail-head .poster {
+  --tv-detail-w: clamp(130px, calc(var(--tv-u) * 15), 320px);
+  width: var(--tv-detail-w); height: calc(var(--tv-detail-w) * 1.5);
+}
+body.platform-tv .play-side { width: clamp(220px, calc(var(--tv-u) * 23.5), 460px); }
+body.platform-tv .chips button,
+body.platform-tv .ep-grid button,
+body.platform-tv .ep-list button {
+  min-height: clamp(38px, calc(var(--tv-u) * 3.5), 80px);
+}
+body.platform-tv .ep-grid button { min-width: clamp(64px, calc(var(--tv-u) * 6.2), 140px); }
+body.platform-tv .pb-btn {
+  width: clamp(36px, calc(var(--tv-u) * 3.2), 72px);
+  height: clamp(36px, calc(var(--tv-u) * 3.2), 72px);
+}
+body.platform-tv .pb-btn { padding: 0; }
+body.platform-tv .pb-btn svg { width: 58%; height: 58%; }
+body.platform-tv .hist-del,
+body.platform-tv .swatches button { padding: 0; }
+body.platform-tv .pb-time { font-size: .85em; }
+body.platform-tv .modal-card { max-width: clamp(360px, calc(var(--tv-u) * 38), 820px); }
+body.platform-tv .toast { font-size: .94em; bottom: 4.5vh; }
+
+/* TV hides: PiP (Si: no PiP on TV), source management entry
+   (default sources update in background; no custom add on TV),
+   window controls, custom-color picker (swatches stay) */
+body.platform-tv #pbPip,
+body.platform-tv #mainNav button[data-nav="sources"],
+body.platform-tv .win-controls,
+body.platform-tv #customColorRow { display: none !important; }
+
+/* focus ring for remote use. :focus-visible is Chrome 86+, so on
+   the 83 box it never paints; TV keys off plain :focus instead.
+   TV2's focus engine will drive this; the ring itself lands now. */
+body.platform-tv button:focus,
+body.platform-tv input:focus,
+body.platform-tv select:focus,
+body.platform-tv .card:focus {
+  outline: clamp(2px, calc(var(--tv-u) * .28), 6px) solid var(--accent);
+  outline-offset: clamp(2px, calc(var(--tv-u) * .22), 5px);
+}
+body.platform-tv .card:focus { transform: translateY(-2px) scale(1.025); }
+body.platform-tv .card:focus .poster {
+  border-color: var(--accent); box-shadow: var(--shadow-card);
+}
+body.platform-tv .hist-del:focus { opacity: 1; }
+/* 删除钮原靠 hover 出现，遥控无 hover：卡片获焦时就露出来，
+   尺寸随 TV 缩放，别让用户对着隐形按钮按确认 */
+body.platform-tv .card:focus-within .hist-del { opacity: 1; }
+body.platform-tv .hist-del {
+  width: clamp(28px, calc(var(--tv-u) * 2.6), 56px);
+  height: clamp(28px, calc(var(--tv-u) * 2.6), 56px);
+  font-size: .9em;
+}
+body.platform-tv .switch input:focus + .track {
+  outline: clamp(2px, calc(var(--tv-u) * .28), 6px) solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* TV 控制条自动隐藏（2026-12-16 真机：全屏进度条一直露着）。
+   通用规则 .video-wrap:hover .player-bar 排在 idle 规则之后，
+   盒子指针常驻画面时 hover 把控制条顶回来永不隐藏；TV 用
+   更高特异性压过 hover，整条（进度/按钮/退出全屏/标题/控制
+   行）一起隐，指针一并隐藏。暂停时 JS 摘 idle，这里再兜一层
+   paused 常显。桌面/手机不挂 platform-tv，行为不变。 */
+body.platform-tv .play-layout.idle .player-bar,
+body.platform-tv.fs-mode .play-layout.idle .fs-exit {
+  opacity: 0; pointer-events: none;
+}
+body.platform-tv .play-layout.idle .video-wrap.paused .player-bar {
+  opacity: 1; pointer-events: auto;
+}
+body.platform-tv .play-layout.idle .play-controls,
+body.platform-tv .play-layout.idle .play-main h2 {
+  opacity: 0; pointer-events: none;
+}
+body.platform-tv .play-layout.idle .video-wrap,
+body.platform-tv .play-layout.idle .video-wrap video,
+body.platform-tv .play-layout.idle .player-bar {
+  cursor: none;
+}
+
+/* flex gap is Chrome 84+; the 83 box silently drops it and flex
+   rows touch. app.js feature-detects and adds .no-flex-gap only
+   where unsupported, so modern engines keep pure gap spacing. */
+body.no-flex-gap .logo > *,
+body.no-flex-gap #mainNav button .nav-ico,
+body.no-flex-gap .care-btn svg { margin-right: 10px; }
+body.no-flex-gap #mainNav button { margin-bottom: 2px; }
+body.no-flex-gap #searchForm > *,
+body.no-flex-gap .btn-row > *,
+body.no-flex-gap .inline-form > *,
+body.no-flex-gap .pager > *,
+body.no-flex-gap .settings-actions > * { margin-right: var(--s2); }
+body.no-flex-gap .chips > *,
+body.no-flex-gap .status-strip > * { margin: 0 6px 6px 0; }
+body.no-flex-gap .ep-grid > * { margin: 0 var(--s2) var(--s2) 0; }
+body.no-flex-gap .ep-list > * { margin-bottom: 6px; }
+body.no-flex-gap .play-controls > *,
+body.no-flex-gap .toolbar > *,
+body.no-flex-gap .swatches > *,
+body.no-flex-gap .about-panel > * { margin-right: var(--s3); }
+body.no-flex-gap .player-bar > * { margin-right: 10px; }
+body.no-flex-gap .player-bar > *:last-child { margin-right: 0; }
+body.no-flex-gap .sub-row > *,
+body.no-flex-gap .src-row > * { margin-right: var(--s2); }
+body.no-flex-gap .seg > * { margin-right: 2px; }
+@media (min-width: 721px) {
+  body.no-flex-gap .play-layout > * { margin-right: var(--s3); }
+  body.no-flex-gap .play-layout > *:last-child { margin-right: 0; }
+  body.no-flex-gap .detail-head > * { margin-right: var(--s4); }
+  body.no-flex-gap .detail-head > *:last-child { margin-right: 0; }
+}
+
+/* category filter rows: one horizontally scrolling row per facet,
+   so phone portrait shows labels + chips without wrapping into a
+   wall; desktop/TV get the same rows at their own scale */
+#browseFilters { margin-bottom: var(--s2); }
+.chips.filter-row {
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+  margin-bottom: 6px; padding-bottom: 2px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.chips.filter-row::-webkit-scrollbar { display: none; }
+.chips.filter-row button { flex: none; white-space: nowrap; }
+.chips.filter-row button:disabled { opacity: .4; cursor: not-allowed; }
+.filter-label {
+  flex: none; align-self: center; color: var(--muted);
+  font-size: .85em; font-weight: 600; margin-right: 2px;
+}
+body.platform-tv .filter-label { font-size: .9em; }
+
+/* category tag wall collapse: default shows 全部 + main categories +
+   selected + 更多分类 toggle; expanded shows every tag. Phone/pad
+   rules above force #browseCats into one scrolling row, so the
+   expanded state must opt back into wrapping or 展开 still hides
+   tags off-screen. */
+#browseCats.cats-expanded { flex-wrap: wrap; overflow-x: visible; }
+.chips button.cats-toggle { border-style: dashed; color: var(--muted); }
+.chips button.cats-toggle:hover { color: var(--accent); }
+/* phone portrait: the collapsed row is wider than the screen, so pin
+   更多分类 to the right edge of the scrolling row — otherwise it sits
+   half off-screen and reads as just another chip */
+@media (max-width: 720px) {
+  #browseCats:not(.cats-expanded) .cats-toggle {
+    position: sticky; right: 0; z-index: 1;
+    background: var(--bg2);
+    box-shadow: -12px 0 12px -6px var(--bg);
+  }
+}
+
+/* ---------- test11.1: 手机分类页紧凑化 ----------
+   Si 真机（关怀模式开）反馈「比例太丑」：搜索框、片源下拉、
+   分类+五行筛选药丸全巨大，筛选区占大半屏，海报只剩 2 列。
+   根因是关怀三档的桌面尺寸（药丸 min-height 44/48px、网格
+   minmax 160/172/190px）特异性压过 ≤720 手机规则，手机上
+   直接套了桌面大尺寸。本块只作用于安卓手机竖屏
+   （platform-android 且非 TV、≤720px），桌面窄窗口与 TV
+   比例零改动；关怀档在手机上成比例放大，但不再套桌面值。
+   目标：搜索 44px、药丸/下拉 38px、字号 14px，分类行+五行
+   筛选+片源行总高 ≤ 视口 40%，海报 3 列（关怀重度 2 列）。 */
+@media (max-width: 720px) {
+  body.platform-android:not(.platform-tv) #titlebar { padding: 8px 12px; }
+  body.platform-android:not(.platform-tv) #searchForm { gap: 8px; }
+  /* 输入框字号留 16px：安卓 WebView 聚焦 <16px 会自动放大页面 */
+  /* 真机等效 CSS 宽度可能只有 320–360（显示大小调大时），
+     尺寸随宽度微缩，390 宽时落到上限值 */
+  body.platform-android:not(.platform-tv) #titlebar #searchForm input {
+    height: clamp(42px, 11.5vw, 44px); min-height: clamp(42px, 11.5vw, 44px);
+    padding: 0 12px; font-size: 16px;
+  }
+  body.platform-android:not(.platform-tv) #searchForm button {
+    height: clamp(42px, 11.5vw, 44px); min-height: clamp(42px, 11.5vw, 44px);
+    padding: 0 16px; font-size: 14px;
+  }
+  body.platform-android:not(.platform-tv) main { padding: 10px 12px 24px; }
+
+  /* 片源行 */
+  body.platform-android:not(.platform-tv) #view-browse .toolbar {
+    margin: 2px 0 8px; gap: 8px; font-size: 14px;
+  }
+  body.platform-android:not(.platform-tv) #browseSource {
+    height: clamp(36px, 10vw, 38px); min-height: clamp(36px, 10vw, 38px);
+    max-width: 190px; padding: 0 10px; font-size: 14px;
+  }
+
+  /* 分类行 + 五行筛选药丸 */
+  body.platform-android:not(.platform-tv) #view-browse .chips { gap: 6px; }
+  body.platform-android:not(.platform-tv) #browseCats { margin-bottom: 8px; padding-bottom: 0; }
+  body.platform-android:not(.platform-tv) #browseFilters { margin-bottom: 4px; }
+  body.platform-android:not(.platform-tv) .chips.filter-row {
+    margin-bottom: 6px; padding-bottom: 0;
+  }
+  body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: clamp(36px, 10vw, 38px); min-height: clamp(36px, 10vw, 38px);
+    padding: 0 14px; font-size: clamp(13px, 3.6vw, 14px); line-height: 1.2;
+  }
+  body.platform-android:not(.platform-tv) .filter-label { font-size: 13px; }
+  /* 筛选折叠按钮吸在排序行右端常显（同更多分类），摘要小字跟随 */
+  body.platform-android:not(.platform-tv) .chips button.filters-toggle {
+    position: sticky; right: 0; z-index: 1;
+    border-style: dashed; color: var(--muted);
+    background: var(--bg2); box-shadow: -12px 0 12px -6px var(--bg);
+  }
+  body.platform-android:not(.platform-tv) .chips button.filters-toggle.has-summary {
+    color: var(--text); border-color: var(--accent);
+  }
+  body.platform-android:not(.platform-tv) .filter-summary {
+    color: var(--accent); font-size: .85em; font-weight: 600;
+  }
+  /* 底栏同步收紧，给海报让高 */
+  body.platform-android:not(.platform-tv) #mainNav button {
+    min-height: 50px; padding: 5px 2px 4px;
+  }
+  body.platform-android:not(.platform-tv) #sidebar .care-btn { min-height: 50px; }
+
+  /* 海报网格：手机分类页固定 3 列，不再被关怀档 minmax 挤成 2 列 */
+  body.platform-android:not(.platform-tv) #browseGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  }
+  body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 12px; }
+  body.platform-android:not(.platform-tv) #browseGrid .card .sub { font-size: 11px; }
+
+  /* 关怀轻度：药丸 40px / 15px，海报仍 3 列 */
+  html.care-light body.platform-android:not(.platform-tv) #titlebar #searchForm input,
+  html.care-light body.platform-android:not(.platform-tv) #searchForm button {
+    height: 46px; min-height: 46px;
+  }
+  html.care-light body.platform-android:not(.platform-tv) #searchForm button { font-size: 15px; }
+  html.care-light body.platform-android:not(.platform-tv) #view-browse .toolbar { font-size: 15px; }
+  html.care-light body.platform-android:not(.platform-tv) #browseSource {
+    height: 40px; min-height: 40px; font-size: 15px;
+  }
+  html.care-light body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: 40px; min-height: 40px; padding: 0 15px; font-size: 15px;
+  }
+  html.care-light body.platform-android:not(.platform-tv) .filter-label { font-size: 14px; }
+  html.care-light body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 13px; }
+
+  /* 关怀中度：药丸 42px / 16px，海报仍 3 列 */
+  html.care-medium body.platform-android:not(.platform-tv) #titlebar #searchForm input,
+  html.care-medium body.platform-android:not(.platform-tv) #searchForm button {
+    height: 48px; min-height: 48px;
+  }
+  html.care-medium body.platform-android:not(.platform-tv) #searchForm button { font-size: 16px; }
+  html.care-medium body.platform-android:not(.platform-tv) #view-browse .toolbar { font-size: 16px; }
+  html.care-medium body.platform-android:not(.platform-tv) #browseSource {
+    height: 42px; min-height: 42px; font-size: 16px;
+  }
+  html.care-medium body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: 42px; min-height: 42px; padding: 0 16px; font-size: 16px;
+  }
+  html.care-medium body.platform-android:not(.platform-tv) .filter-label { font-size: 15px; }
+  html.care-medium body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 14px; }
+
+  /* 关怀重度：药丸 44px / 17px（桌面重度是 48px，手机收一档），
+     海报 2 列，字看得清、点得准，但筛选区不再占半屏 */
+  html.care-heavy body.platform-android:not(.platform-tv) #titlebar #searchForm input,
+  html.care-heavy body.platform-android:not(.platform-tv) #searchForm button {
+    height: 50px; min-height: 50px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) #searchForm button { font-size: 17px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #view-browse .toolbar { font-size: 17px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseSource {
+    height: 44px; min-height: 44px; max-width: 210px; font-size: 17px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) #view-browse .chips button {
+    height: 44px; min-height: 44px; padding: 0 17px; font-size: 17px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) .filter-label { font-size: 16px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseGrid .card .name { font-size: 15px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #browseGrid .card .sub { font-size: 13px; }
+  html.care-heavy body.platform-android:not(.platform-tv) #mainNav button,
+  html.care-heavy body.platform-android:not(.platform-tv) #sidebar .care-btn { min-height: 54px; }
+}
+
+/* ---------- 形态优化第一批（2026-12-16） ----------
+   频道行 / 卡面角标 / 桌面筛选折叠 / 藏线路 / 同页详情信息。
+   TV 只共享无害部分（角标、频道行样式），行为门控在 JS。 */
+.chips.channel-row { margin-bottom: var(--s2); }
+.chips.channel-row button { font-weight: 600; padding: 7px 18px; }
+.chips.channel-row button.active {
+  background: var(--accent-fill); color: #fff;
+  border-color: var(--accent);
+}
+.card .poster .card-badge {
+  position: absolute; top: 6px; z-index: 1;
+  background: rgba(0,0,0,.65); color: #fff; border-radius: 6px;
+  padding: 1px 6px; font-size: 11px; line-height: 1.5;
+  max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card .poster .badge-tl { left: 6px; }
+.card .poster .badge-score { right: 6px; color: #ffd479; font-weight: 700; }
+/* 历史卡删除钮在右上，评分角标给它让位（hover 时才露删除钮） */
+.card:hover .poster .badge-score { opacity: 0; }
+html.care-light .card .poster .card-badge { font-size: 12px; padding: 2px 7px; }
+html.care-medium .card .poster .card-badge { font-size: 13px; padding: 2px 8px; }
+html.care-heavy .card .poster .card-badge { font-size: 14px; padding: 3px 9px; }
+@media (max-width: 720px) {
+  .card .poster .card-badge { font-size: 10px; padding: 0 5px; top: 4px; }
+  .card .poster .badge-tl { left: 4px; }
+  .card .poster .badge-score { right: 4px; }
+  .chips.channel-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .chips.channel-row::-webkit-scrollbar { display: none; }
+  .chips.channel-row button { flex: none; white-space: nowrap; }
+}
+/* 筛选折叠按钮：桌面与手机同一形态（手机吸右规则在上方块里） */
+.chips button.filters-toggle {
+  border-style: dashed; color: var(--muted);
+}
+.chips button.filters-toggle.has-summary { color: var(--text); border-color: var(--accent); }
+.filter-summary { color: var(--accent); font-size: .85em; font-weight: 600; }
+/* 藏线路：换线次级入口 */
+#playLines .lines-toggle { margin-bottom: 6px; }
+#playLines .lines-panel { margin-bottom: 0; }
+/* 同页详情信息 */
+#playDetailInfo { margin-top: var(--s3); }
+#playDetailInfo .play-detail-meta p { margin: 4px 0; color: var(--muted); }
+#playDetailInfo .play-detail-meta b { color: var(--text); font-weight: 500; }
+#playDetailInfo .mini-btn { margin-top: var(--s2); }
+body.fs-mode #playDetailInfo { display: none; }

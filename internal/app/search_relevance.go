@@ -70,13 +70,15 @@ func relevanceTier(item VodItem, normKw string) int {
 		return relContains
 	}
 	// Fuzzy: a meaningful chunk of the keyword appears in the title.
-	// Short keywords (≤3 runes) match on any shared character; longer
-	// ones need a shared run of at least max(2, ceil(len/3)) so a single
-	// common character (e.g. 的/你） doesn't keep junk alive.
+	// Very short keywords (≤2 runes) match on any shared character —
+	// one of two characters is half the keyword. From 3 runes up, a
+	// shared run of at least max(2, ceil(len/3)) is required so a
+	// single common character (e.g. 门 in 豪门恩怨 for 精舞门， 的/你）
+	// doesn't keep junk alive.
 	kwRunes := []rune(normKw)
 	shared := longestCommonSubstring(kwRunes, []rune(title))
 	need := 1
-	if len(kwRunes) > 3 {
+	if len(kwRunes) > 2 {
 		need = (len(kwRunes) + 2) / 3
 		if need < 2 {
 			need = 2

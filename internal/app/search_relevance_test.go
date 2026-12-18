@@ -112,3 +112,26 @@ func TestRankPunctuationInsensitiveExact(t *testing.T) {
 		t.Fatalf("演员命中应保留为 fuzzy，档位=%d", tier)
 	}
 }
+
+// Regression (test8 screenshot): searching 精舞门 showed precise hits
+// first but unrelated titles below. Those titles share no meaningful
+// overlap and must be relNone; a single shared common character （门）
+// must not qualify a 3-rune keyword as fuzzy either.
+func TestRankJunkBelowPreciseHits(t *testing.T) {
+	kw := normalizeForSearch("精舞门")
+	for _, junk := range []string{"有爱我们床上谈", "周游记第四季", "宇宙闪烁请注意", "笑有新生2026", "我女儿是万界仙主", "我有空间不愁吃喝", "豪门恩怨"} {
+		if tier := relevanceTier(VodItem{Name: junk}, kw); tier != relNone {
+			t.Errorf("%q 对精舞门应为零相关，档位=%d", junk, tier)
+		}
+	}
+	if tier := relevanceTier(VodItem{Name: "精舞门2"}, kw); tier != relPrefix {
+		t.Errorf("精舞门2 应为开头档，档位=%d", tier)
+	}
+	if tier := relevanceTier(VodItem{Name: "精舞青春"}, kw); tier != relFuzzy {
+		t.Errorf("精舞青春（共享两字）应为 fuzzy，档位=%d", tier)
+	}
+	// 2-rune keywords still fuzzy-match on one shared character.
+	if tier := relevanceTier(VodItem{Name: "仙剑奇侠传"}, normalizeForSearch("仙逆")); tier != relFuzzy {
+		t.Errorf("仙剑对仙逆应为 fuzzy，档位=%d", tier)
+	}
+}

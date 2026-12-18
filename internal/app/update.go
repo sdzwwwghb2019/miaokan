@@ -32,7 +32,7 @@ import (
 
 // Version is the running build's version. Releases bump it; the check
 // compares it against the manifest with compareVersions.
-var Version = "1.0.6.1"
+var Version = "1.0.7"
 
 // BuildDate is the running build's release date (YYYY-MM-DD), the
 // same value the release's version.json carries in its date field.
@@ -41,7 +41,7 @@ var Version = "1.0.6.1"
 // -ldflags "-X litv/internal/app.BuildDate=YYYY-MM-DD") to match the
 // manifest date it ships with — otherwise that build will prompt for
 // its own hotfix again, or never see the next one.
-var BuildDate = "2026-12-12"
+var BuildDate = "2026-12-18"
 
 // RelaunchArg marks a process started by the updater's swap: it is
 // the legitimate successor, so the single-instance claim (see main)

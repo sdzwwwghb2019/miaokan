@@ -32,6 +32,16 @@ type Server struct {
 	// Online update state (round 27): manifest cache + download
 	// progress, driven through the /api/update endpoints.
 	upd *updater
+
+	// Short browse cache: repeated identical filter requests (tab
+	// switches, load-more retries) reuse the scan for a minute.
+	browseMu    sync.Mutex
+	browseCache map[string]browseCacheEntry
+}
+
+type browseCacheEntry struct {
+	at  time.Time
+	res *browseResult
 }
 
 func NewServer(store *Store, assets fs.FS) *Server {
@@ -321,9 +331,38 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sources := s.store.EnabledVODSources()
-	groups, fallback := s.cms.AggregateSearch(r.Context(), sources, kw, 6*time.Second, func(u string, ok bool) {
+	onStatus := func(u string, ok bool) {
 		s.store.MarkStatus(u, ok, time.Now().Unix())
-	})
+	}
+	if r.URL.Query().Get("stream") == "1" {
+		// Progressive search (test8): NDJSON, one group per line as each
+		// source answers, then a done line. Fast sources render at once;
+		// the per-source cap can be generous (12s) because slow sources
+		// no longer block the page — they fold in when they land, and
+		// the frontend re-ranks. Market-standard feel on weak mobile
+		// networks, where a flat 6s cap judged slow-but-alive sources
+		// 无响应 and a flat raise would make every search feel stuck.
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeErr(w, http.StatusInternalServerError, "搜索通道不支持流式")
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		enc := json.NewEncoder(w)
+		_ = enc.Encode(map[string]any{"total": len(sources)})
+		flusher.Flush()
+		s.cms.AggregateSearchStream(r.Context(), sources, kw, 12*time.Second, onStatus,
+			func(idx int, g SearchGroup) {
+				_ = enc.Encode(map[string]any{"group": g, "index": idx})
+				flusher.Flush()
+			})
+		_ = enc.Encode(map[string]any{"done": true})
+		flusher.Flush()
+		return
+	}
+	groups, fallback := s.cms.AggregateSearch(r.Context(), sources, kw, 6*time.Second, onStatus)
 	writeJSON(w, http.StatusOK, map[string]any{"groups": groups, "fallback": fallback})
 }
 
@@ -380,7 +419,10 @@ func (s *Server) handleCategories(w http.ResponseWriter, r *http.Request) {
 	if cats == nil {
 		cats = []Category{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"categories": cats})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"categories": cats,
+		"channels":   channelsFor(cats),
+	})
 }
 
 func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
@@ -388,26 +430,108 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("pg"))
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("pg"))
 	if page < 1 {
 		page = 1
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	f := browseFilter{
+		Year: q.Get("year"), Area: q.Get("area"), Lang: q.Get("lang"),
+		Genre: q.Get("genre"), Sort: q.Get("sort"),
+	}
+	channel := q.Get("channel")
+	if channel != "" && !validChannel(channel) {
+		channel = ""
+	}
+	// 全部 view hides short-drama floods unless the user explicitly
+	// asked for that genre; a chosen category is shown as-is. Channel
+	// views are the clean front door: short drama stays hidden there
+	// too (reachable via 更多分类 / search).
+	hideShort := (channel != "" || q.Get("t") == "") &&
+		!strings.Contains(f.Genre, "短剧") && !strings.Contains(f.Genre, "漫剧")
+
+	cacheKey := src.URL + "|" + q.Encode()
+	s.browseMu.Lock()
+	if s.browseCache == nil {
+		s.browseCache = map[string]browseCacheEntry{}
+	}
+	if e, hit := s.browseCache[cacheKey]; hit && time.Since(e.at) < browseCacheTTL {
+		s.browseMu.Unlock()
+		writeJSON(w, http.StatusOK, e.res)
+		return
+	}
+	s.browseMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	resp, err := s.cms.List(ctx, src.URL, r.URL.Query().Get("t"), page)
+	fetch := func(ctx context.Context, pg int) (*cmsListResponse, error) {
+		return s.cms.List(ctx, src.URL, q.Get("t"), pg)
+	}
+	var res *browseResult
+	var err error
+	if channel != "" && channel != "latest" {
+		// Channel view: map the channel to this source's categories
+		// and merge-scan them. No mapped category = empty channel
+		// (frontend hides it; this is the race-safe answer).
+		var cats []Category
+		cats, err = s.cms.Categories(ctx, src.URL)
+		if err == nil {
+			ids := channelCatIDs(cats, channel)
+			if len(ids) == 0 {
+				res = &browseResult{
+					Items: []VodItem{}, Page: page,
+					SortAvail: map[string]bool{"hot": false, "score": false},
+				}
+			} else {
+				cfetch := channelFetch(func(ctx context.Context, typeID string, pg int) (*cmsListResponse, error) {
+					return s.cms.List(ctx, src.URL, typeID, pg)
+				}, ids)
+				res, err = scanBrowseCap(ctx, cfetch, page, f, hideShort, channelMaxRounds(len(ids)))
+			}
+		}
+	} else if !f.active() && !hideShort {
+		// Legacy path: chosen category, no filters — one page direct.
+		var resp *cmsListResponse
+		resp, err = fetch(ctx, page)
+		if err == nil {
+			items := resp.List
+			if items == nil {
+				items = []VodItem{}
+			}
+			res = &browseResult{
+				Items: items, Page: resp.Page, PageCount: resp.PageCount,
+				Total: resp.Total, Scanned: 1,
+				SortAvail: map[string]bool{"hot": false, "score": false},
+			}
+			for _, it := range items {
+				if it.Hits > 0 {
+					res.SortAvail["hot"] = true
+				}
+				if it.Score > 0 {
+					res.SortAvail["score"] = true
+				}
+			}
+			if resp.PageCount == 0 || page < resp.PageCount {
+				res.NextPg = page + 1
+				res.HasMore = true
+			}
+		}
+	} else {
+		res, err = scanBrowse(ctx, fetch, page, f, hideShort)
+	}
 	if err != nil {
 		s.store.MarkStatus(src.URL, false, time.Now().Unix())
 		writeErr(w, http.StatusBadGateway, "这一页没拉到，待会儿再试试")
 		return
 	}
 	s.store.MarkStatus(src.URL, true, time.Now().Unix())
-	items := resp.List
-	if items == nil {
-		items = []VodItem{}
+	s.browseMu.Lock()
+	if len(s.browseCache) > 64 {
+		s.browseCache = map[string]browseCacheEntry{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"items": items, "page": resp.Page, "pagecount": resp.PageCount, "total": resp.Total,
-	})
+	s.browseCache[cacheKey] = browseCacheEntry{at: time.Now(), res: res}
+	s.browseMu.Unlock()
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {

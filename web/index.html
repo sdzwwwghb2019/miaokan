@@ -63,7 +63,9 @@
     <div class="toolbar">
       <label>片源 <select id="browseSource"></select></label>
     </div>
+    <div id="browseChannels" class="chips channel-row"></div>
     <div id="browseCats" class="chips"></div>
+    <div id="browseFilters"></div>
     <div id="browseGrid" class="grid"><div class="empty">挑个分类看看吧</div></div>
     <div id="browsePager" class="pager"></div>
   </section>
@@ -112,6 +114,7 @@
           <button id="fsBtn" class="mini-btn">全屏</button>
         </div>
         <div id="playMsg" class="hint"></div>
+        <div id="playDetailInfo"></div>
       </div>
       <aside class="play-side">
         <div id="playLines" class="chips"></div>
@@ -147,7 +150,7 @@
       <div id="customMsg" class="hint"></div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="configBackupPanel">
       <h3>配置备份</h3>
       <p class="hint">把你的源、收藏和设置打包带走，换电脑也不怕。</p>
       <div class="btn-row">
@@ -173,7 +176,7 @@
     <div class="panel">
       <h3>主题色</h3>
       <div id="themeSwatches" class="swatches"></div>
-      <label class="inline-form">自定义 <input type="color" id="customColor"> <span class="hint">点色块选你自己的颜色</span></label>
+      <label class="inline-form" id="customColorRow">自定义 <input type="color" id="customColor"> <span class="hint">点色块选你自己的颜色</span></label>
       <label class="chk" style="display:block;margin-top:10px"><input type="checkbox" id="darkChk"> 深色模式</label>
     </div>
     <div class="panel">
@@ -232,7 +235,7 @@
       </div>
       <div id="historyDirMsg" class="hint"></div>
     </div>
-    <div class="panel">
+    <div class="panel" id="updatePanel">
       <h3>软件更新</h3>
       <p class="hint" id="setVersion">当前版本 …</p>
       <label class="chk" style="display:block;margin:8px 0"><input type="checkbox" id="autoUpdateChk" class="switch"> 自动检查更新 <span class="hint">打开软件时悄悄看一眼，有新版才出声</span></label>

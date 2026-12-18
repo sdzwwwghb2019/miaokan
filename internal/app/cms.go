@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,24 +33,44 @@ type Category struct {
 	Name string `json:"type_name"`
 }
 
+// flexFloat handles vod_hits / vod_score being number or string.
+type flexFloat float64
+
+func (f *flexFloat) UnmarshalJSON(b []byte) error {
+	v, err := strconv.ParseFloat(strings.Trim(string(b), `"`), 64)
+	if err != nil {
+		*f = 0
+		return nil // missing/garbled numeric fields never fail a list
+	}
+	*f = flexFloat(v)
+	return nil
+}
+
 // VodItem is one entry of a CMS list/search response.
 type VodItem struct {
-	ID       flexID `json:"vod_id"`
-	Name     string `json:"vod_name"`
-	Pic      string `json:"vod_pic"`
-	Remarks  string `json:"vod_remarks"`
-	TypeName string `json:"type_name"`
-	Year     string `json:"vod_year"`
-	Area     string `json:"vod_area"`
-	Lang     string `json:"vod_lang"`
-	Actor    string `json:"vod_actor"`
-	Director string `json:"vod_director"`
-	Content  string `json:"vod_content"`
-	PlayFrom string `json:"vod_play_from"`
-	PlayURL  string `json:"vod_play_url"`
-	// Relevance is set only by aggregated search (see search_relevance.go):
-	// 1 exact, 2 prefix, 3 contains, 4 fuzzy. Absent elsewhere.
-	Relevance int `json:"relevance,omitempty"`
+	ID       flexID    `json:"vod_id"`
+	Name     string    `json:"vod_name"`
+	Pic      string    `json:"vod_pic"`
+	Remarks  string    `json:"vod_remarks"`
+	TypeName string    `json:"type_name"`
+	Year     string    `json:"vod_year"`
+	Area     string    `json:"vod_area"`
+	Lang     string    `json:"vod_lang"`
+	Class    string    `json:"vod_class"`
+	Hits     flexFloat `json:"vod_hits"`
+	Score    flexFloat `json:"vod_score"`
+	Actor    string    `json:"vod_actor"`
+	Director string    `json:"vod_director"`
+	Content  string    `json:"vod_content"`
+	PlayFrom string    `json:"vod_play_from"`
+	PlayURL  string    `json:"vod_play_url"`
+	// Relevance is set by aggregated search (see search_relevance.go):
+	// 1 exact, 2 prefix, 3 contains, 4 fuzzy, 0 zero-relevance junk.
+	// No omitempty: tier 0 MUST reach the frontend, which holds those
+	// items in reserve during progressive search — omitting it made
+	// them indistinguishable from unranked items and junk leaked onto
+	// the results page (test8). Elsewhere it is simply 0 and ignored.
+	Relevance int `json:"relevance"`
 }
 
 // Episode is one playable entry inside a play line.
@@ -262,6 +283,32 @@ type SearchGroup struct {
 // returned instead. See rankSearchGroups.
 func (c *CMSClient) AggregateSearch(ctx context.Context, sources []Source, keyword string, perSourceTimeout time.Duration, onStatus func(url string, ok bool)) ([]SearchGroup, bool) {
 	groups := make([]SearchGroup, len(sources))
+	c.fanOutSearch(ctx, sources, keyword, perSourceTimeout, onStatus, func(idx int, g SearchGroup) {
+		groups[idx] = g
+	})
+	return rankSearchGroups(groups, keyword)
+}
+
+// AggregateSearchStream is the progressive variant: emit is called with
+// each source's group as soon as that source answers (completion order,
+// not source order), so the UI can render fast sources immediately and
+// fold slow ones in when they land. Items carry their relevance tier;
+// zero-relevance items are emitted too (tier 0) because the fallback
+// decision — show raw results when nothing relevant exists — can only
+// be made once every source has answered; the frontend holds tier-0
+// items in reserve until the stream ends. Group status is the raw
+// source outcome (ok/empty/fail).
+func (c *CMSClient) AggregateSearchStream(ctx context.Context, sources []Source, keyword string, perSourceTimeout time.Duration, onStatus func(url string, ok bool), emit func(idx int, g SearchGroup)) {
+	normKw := normalizeForSearch(keyword)
+	c.fanOutSearch(ctx, sources, keyword, perSourceTimeout, onStatus, func(idx int, g SearchGroup) {
+		for ii := range g.Items {
+			g.Items[ii].Relevance = relevanceTier(g.Items[ii], normKw)
+		}
+		emit(idx, g)
+	})
+}
+
+func (c *CMSClient) fanOutSearch(ctx context.Context, sources []Source, keyword string, perSourceTimeout time.Duration, onStatus func(url string, ok bool), collect func(idx int, g SearchGroup)) {
 	type result struct {
 		idx int
 		g   SearchGroup
@@ -298,9 +345,8 @@ func (c *CMSClient) AggregateSearch(ctx context.Context, sources []Source, keywo
 	}
 	for range sources {
 		r := <-ch
-		groups[r.idx] = r.g
+		collect(r.idx, r.g)
 	}
-	return rankSearchGroups(groups, keyword)
 }
 
 // FetchSubscription downloads and parses a subscription JSON. Accepted

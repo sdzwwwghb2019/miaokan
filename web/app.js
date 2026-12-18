@@ -8,8 +8,35 @@ const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 /* Android 壳加载时带 ?platform=android。平台能力只认这个明确标记，
    不按窗口宽度猜：桌面把窗口缩窄时，摸鱼模式等桌面功能保持原样。
    手机版不做摸鱼模式——开发模式解锁和设置面板在 Android 上都关闭。 */
-const IS_ANDROID = new URLSearchParams(window.location.search).get('platform') === 'android';
+const PLATFORM = new URLSearchParams(window.location.search).get('platform');
+const IS_TV = PLATFORM === 'tv';
+/* TV 包也是安卓：摸鱼/更新等安卓隐藏逻辑照常生效，TV 再叠一层 */
+const IS_ANDROID = PLATFORM === 'android' || IS_TV;
 if (IS_ANDROID) document.body.classList.add('platform-android');
+if (IS_TV) document.body.classList.add('platform-tv');
+/* 壳注入的真实屏幕尺寸/density 只作记录与诊断；TV 缩放由 CSS
+   按视口流式计算（style.css .platform-tv），不依赖某台设备参数 */
+if (IS_TV) {
+  const q = new URLSearchParams(window.location.search);
+  window.__MEOW_SCREEN__ = {
+    width: +q.get('sw') || 0, height: +q.get('sh') || 0,
+    density: +q.get('density') || 0,
+  };
+}
+/* flex gap 是 Chrome 84+，盒子 WebView 83 会静默丢弃、flex 行
+   元素贴在一起。实测探测（不靠 UA 猜），不支持才加兜底类，
+   CSS 里用 margin 补间距；现代内核零影响。 */
+(function detectFlexGap() {
+  try {
+    const box = document.createElement('div');
+    box.style.cssText = 'display:flex;gap:10px;position:absolute;visibility:hidden';
+    box.innerHTML = '<i style="width:10px;height:1px"></i><i style="width:10px;height:1px"></i>';
+    document.body.appendChild(box);
+    const ok = box.children[1].offsetLeft >= 20;
+    box.remove();
+    if (!ok) document.body.classList.add('no-flex-gap');
+  } catch (e) { /* 探测失败就按支持处理，维持现状 */ }
+})();
 
 /* 主题预设（Kazumi 式）：每个预设只给一个主色，整窗的底色、面板、
    输入框都由 CSS 用 color-mix 从主色派生（见 style.css），所以换主题
@@ -28,8 +55,13 @@ let settings = null;
 let storeData = null;
 let currentDetail = null;   // {src, detail}
 let playCtx = null;         // {src, detail, line, ep}
+let tvArrowLast = null;     // TV 双击跳集：{dir, upAt} 上一次短点按的松开时刻
+let tvPress = null;         // TV 方向键当前按压：{dir, downAt, lastAt, long, second, timer}
 let hls = null;
-let browseState = { src: '', t: '', pg: 1, pagecount: 1 };
+let browseState = { src: '', t: '', channel: 'latest', channels: [], cursor: 1, hasMore: false, loaded: 0, ids: new Set(), loading: false,
+  filters: { sort: 'latest', genre: '', area: '', lang: '', year: '' }, sortAvail: null,
+  cats: [], catsExpanded: (() => { try { return localStorage.getItem('meowBrowseCatsExpanded') === '1'; } catch { return false; } })(),
+  filtersExpanded: (() => { try { return localStorage.getItem('meowBrowseFiltersExpanded') === '1'; } catch { return false; } })() };
 
 async function api(path, opts) {
   const res = await fetch(path, opts);
@@ -131,7 +163,61 @@ async function saveSettings(patch) {
 }
 
 /* ---------- view switching ---------- */
-function showView(name) {
+/* 安卓返回键分层（test10 审计）：SPA 原来没有页面栈，壳的
+   onBackPressed 只能退全屏或退出 app，详情/播放/设置页按返回键
+   直接退应用。安卓端维护一个页面栈：顶层标签切换重置栈，
+   搜索/详情/播放入栈，页内返回按钮与系统返回键都走弹栈。
+   只在安卓启用，桌面 WebView2 的前进/后退行为零改动。 */
+const TAB_VIEWS = ['home', 'browse', 'favorites', 'history', 'sources', 'settings'];
+let navStack = ['home'];
+let currentView = 'home';
+function navTrack(name, opts) {
+  if (!IS_ANDROID || (opts && opts.fromBack)) return;
+  if (name === navStack[navStack.length - 1]) return;
+  if (TAB_VIEWS.indexOf(name) >= 0) { navStack = [name]; return; }
+  const i = navStack.lastIndexOf(name);
+  if (i >= 0) navStack = navStack.slice(0, i + 1); // 页内返回（如播放→详情）
+  else navStack.push(name);
+}
+function renderViewOnReturn(name) {
+  if (name === 'home') renderHome();
+  else if (name === 'detail' && currentDetail) renderDetail();
+  else if (name === 'favorites') renderFavorites();
+  else if (name === 'history') renderHistory();
+  else if (name === 'sources') renderSourcesPage();
+  else if (name === 'settings') renderSettingsPage();
+  else if (name === 'browse') renderBrowseSources();
+}
+/* 壳的 onBackPressed 调用：返回 true 表示已消费（退全屏/关弹窗/
+   回上一页），false 表示已在根页、可以退出 app。 */
+window.meowHandleBack = function () {
+  if (typeof fsOn !== 'undefined' && fsOn) { setFullscreen(false); return true; }
+  const modal = $$('.modal').find(m => !m.classList.contains('hidden'));
+  if (modal) { modal.classList.add('hidden'); return true; }
+  if (navStack.length > 1) {
+    navStack.pop();
+    const target = navStack[navStack.length - 1];
+    showView(target, { fromBack: true });
+    renderViewOnReturn(target);
+    return true;
+  }
+  /* TV 首页再按返回才退出，且要连按两次防误按（方案定版） */
+  if (IS_TV) {
+    const now = Date.now();
+    if (now - (window.__meowTvBackAt || 0) > 2000) {
+      window.__meowTvBackAt = now;
+      toast('再按一次返回退出喵看');
+      return true;
+    }
+  }
+  return false;
+};
+function showView(name, opts) {
+  /* TV 不显示源管理（默认源后台更新）；入口已隐藏，这里再兜底
+     拦住任何残留路径跳进源管理页 */
+  if (IS_TV && name === 'sources') name = 'home';
+  navTrack(name, opts);
+  currentView = name;
   $$('.view').forEach(v => v.classList.add('hidden'));
   const el = $('#view-' + name);
   if (el) el.classList.remove('hidden');
@@ -185,19 +271,57 @@ function srcDisplayName(src) {
   const i = defaults.findIndex(s => s.url === src.url);
   return i >= 0 ? '默认源' + (i + 1) : (src.name || '');
 }
+function cardQuality(item) {
+  const text = ((item.vod_remarks || '') + ' ' + (item.vod_name || '')).toUpperCase();
+  const m = text.match(/4K|2160P|1080P|720P|480P|蓝光|超清|高清/);
+  return m ? m[0] : '';
+}
 function makeCard(item, src) {
   const card = document.createElement('div');
   card.className = 'card';
   const poster = document.createElement('div');
   poster.className = 'poster';
   const pic = posterURL(item.vod_pic);
-  if (pic) poster.style.backgroundImage = `url("${pic}")`;
+  if (pic) {
+    poster.style.backgroundImage = `url("${pic}")`;
+    /* 海报地址失效时背景图静默空白（TV0 首页空白海报）：探一次，
+       失败就换成片名占位，不再留空框。浏览器缓存同址，不重复下载。 */
+    const probe = new Image();
+    probe.onerror = () => {
+      poster.style.backgroundImage = '';
+      poster.classList.add('noimg');
+      if (!poster.querySelector('.rem')) poster.textContent = item.vod_name || '';
+      else {
+        const t = document.createElement('span');
+        t.textContent = item.vod_name || '';
+        poster.insertBefore(t, poster.firstChild);
+      }
+    };
+    probe.src = pic;
+  }
   else { poster.classList.add('noimg'); poster.textContent = item.vod_name || ''; }
   if (item.vod_remarks) {
     const rem = document.createElement('span');
     rem.className = 'rem';
     rem.textContent = item.vod_remarks;
     poster.appendChild(rem);
+  }
+  /* 卡面角标（厂长形态）：左上清晰度（解析不到退类型名），右上评分。
+     只露源真给了的，解析不到就不露，不糊弄。 */
+  const quality = cardQuality(item);
+  const badgeText = quality || (item.type_name || '').trim();
+  if (badgeText && badgeText.length <= 8) {
+    const b = document.createElement('span');
+    b.className = 'card-badge badge-tl';
+    b.textContent = badgeText;
+    poster.appendChild(b);
+  }
+  const score = parseFloat(item.vod_score);
+  if (score > 0) {
+    const b = document.createElement('span');
+    b.className = 'card-badge badge-score';
+    b.textContent = score.toFixed(1);
+    poster.appendChild(b);
   }
   const name = document.createElement('div');
   name.className = 'name';
@@ -207,7 +331,10 @@ function makeCard(item, src) {
   sub.className = 'sub';
   sub.textContent = [item.type_name, item.vod_year, src ? srcDisplayName(src) : ''].filter(Boolean).join(' · ');
   card.append(poster, name, sub);
-  card.addEventListener('click', () => openDetail(src, String(item.vod_id)));
+  if (IS_TV) card.tabIndex = 0; /* 遥控焦点可达（TV2 引擎前的地基） */
+  /* 点海报直接进播放页自动开播（详情同页下方）；TV 冻结线保持
+     原详情页流程。 */
+  card.addEventListener('click', () => openDetail(src, String(item.vod_id), IS_TV ? null : 'auto'));
   return card;
 }
 
@@ -224,6 +351,10 @@ function homeShowOf() {
    老版本存在 localStorage 里的续播记录在首次启动时一次性导入
    （loadHistory），之后 localStorage 不再参与。 */
 let historyEntries = [];
+/* 清空/删除历史时正在播的那部：本次播放会话内不再写回历史
+   （5 秒定时保存与 beforeunload 都会把刚清掉的记录复活）。
+   离开播放（stopPlayback）后解除，下次播放照常记录。 */
+let historySuppressedKey = null;
 function legacyResumeMap() {
   try { return JSON.parse(localStorage.getItem('litv_resume_v1') || '{}'); } catch { return {}; }
 }
@@ -302,6 +433,9 @@ function renderHome() {
         try {
           const d = await apiPost('/api/history/remove', { sourceUrl: e.src, vodId: e.id });
           historyEntries = d.entries || [];
+          if (playCtx && playCtx.src.url === e.src && String(playCtx.detail.vod_id) === String(e.id)) {
+            historySuppressedKey = e.src + '|' + String(e.id);
+          }
           renderHome();
           renderHistory();
         } catch { toast('没关掉，再试一次吧'); }
@@ -345,6 +479,9 @@ function renderHistory() {
       try {
         const d = await apiPost('/api/history/remove', { sourceUrl: e.sourceUrl, vodId: e.vodId });
         historyEntries = d.entries || [];
+        if (playCtx && playCtx.src.url === e.sourceUrl && String(playCtx.detail.vod_id) === String(e.vodId)) {
+          historySuppressedKey = e.sourceUrl + '|' + String(e.vodId);
+        }
         renderHistory();
         renderHome();
       } catch { toast('没删掉，再试一次吧'); }
@@ -372,6 +509,7 @@ $('#clearHistoryBtn').addEventListener('click', async e => {
   try {
     await apiPost('/api/history/clear', {});
     historyEntries = [];
+    if (playCtx) historySuppressedKey = playCtx.src.url + '|' + String(playCtx.detail.vod_id);
     renderHistory();
     renderHome();
     toast('历史清干净啦');
@@ -433,57 +571,146 @@ function makeHotCard(h) {
   return card;
 }
 
+/* TV 浏览页：焦点在卡片上按确认键进详情。委托监听，继续观看/
+   历史页 cloneNode 出来的卡片也覆盖；删除钮是 button，自己处理。 */
+document.addEventListener('keydown', e => {
+  if (!IS_TV || e.repeat) return;
+  if (!$('#view-play').classList.contains('hidden')) return;
+  const t = e.target;
+  if (!t || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+  const card = t.closest ? t.closest('.card') : null;
+  if (!card || t.closest('button')) return;
+  if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 23 || e.keyCode === 66) {
+    e.preventDefault();
+    card.click();
+  }
+});
+
 /* ---------- search ---------- */
 $('#searchForm').addEventListener('submit', ev => {
   ev.preventDefault();
   const kw = $('#searchInput').value.trim();
   if (!kw) { toast('先输个片名嘛'); return; }
+  if (IS_TV) $('#searchInput').blur(); /* 收起系统键盘，别挡结果 */
   doSearch(kw);
 });
+/* 渐进式搜索（test8）：后端 NDJSON 逐源推送，快源先渲染、慢源补入
+   后整体重排（相关性档位稳定排序，精确命中永远最前，同档源顺序）。
+   零相关条目（忽略关键词的源返回的最新列表）先扣在 reserve 里不
+   展示；全部源问完仍无一条相关结果时才 fallback 展示并提示可能
+   用了别名——和旧版整包逻辑的判定一致，只是判定推迟到流结束。
+   状态小条：无响应即时出现，暂无内容等流结束再定（fallback 时
+   那些源其实有结果上屏，不能先标暂无）。 */
+let searchSeq = 0;
 async function doSearch(kw) {
+  const mySeq = ++searchSeq;
   showView('search');
   $('#searchTitle').textContent = '搜「' + kw + '」';
   const box = $('#searchResults');
-  box.innerHTML = '<div class="empty">正在挨个源问一遍…</div>';
-  try {
-    const data = await api('/api/search?wd=' + encodeURIComponent(kw));
-    box.innerHTML = '';
-    // 没出结果的源收成一条横向小条：一人一个短状态（无响应 / 暂无内容），
-    // 不再一人占一整行，更不许把原始报错糊到页面上。
-    const strip = document.createElement('div');
-    strip.className = 'status-strip';
-    const grid = document.createElement('div');
-    grid.className = 'grid';
-    // 后端已按相关性分档（1 完全一致 / 2 开头命中 / 3 包含 / 4 相近），
-    // 这里把各源结果摊平后按档位稳定排序：精确命中永远排最前，
-    // 同档保持源顺序，用户仍可自己挑源（不去重）。
-    const flat = [];
-    (data.groups || []).forEach(g => {
-      if (g.status === 'fail') strip.appendChild(statusChip(srcDisplayName(g.source) + ' 无响应'));
-      else if (g.status === 'empty') strip.appendChild(statusChip(srcDisplayName(g.source) + ' 暂无内容'));
-      (g.items || []).forEach(it => flat.push({ it, source: g.source, seq: flat.length }));
-    });
-    flat.sort((a, b) => ((a.it.relevance || 4) - (b.it.relevance || 4)) || (a.seq - b.seq));
+  box.innerHTML = '';
+  const progress = document.createElement('div');
+  progress.className = 'empty';
+  progress.textContent = '正在挨个源问一遍…';
+  const strip = document.createElement('div');
+  strip.className = 'status-strip';
+  const notice = document.createElement('div');
+  notice.className = 'search-notice hidden';
+  const grid = document.createElement('div');
+  grid.className = 'grid';
+  box.append(progress, strip, notice, grid);
+
+  const relevant = [];   // relevance 1..4，上屏
+  const reserve = [];    // relevance 0，扣押待 fallback 判定
+  const emptyNames = []; // 流结束时定暂无内容
+  let total = 0, answered = 0, seq = 0;
+
+  const render = () => {
+    const flat = relevant.slice().sort((a, b) =>
+      ((a.it.relevance || 4) - (b.it.relevance || 4)) ||
+      (a.srcIdx - b.srcIdx) || (a.seq - b.seq));
+    grid.innerHTML = '';
     flat.forEach(x => grid.appendChild(makeCard(x.it, x.source)));
-    const any = flat.length > 0;
-    if (strip.children.length) box.appendChild(strip);
-    if (data.fallback && any) {
-      const n = document.createElement('div');
-      n.className = 'search-notice';
-      n.textContent = '没找到名字对得上的，下面是各源返回的结果，可能用了别名';
-      box.appendChild(n);
+  };
+  const onGroup = (idx, g) => {
+    answered++;
+    if (g.status === 'fail') {
+      strip.appendChild(statusChip(srcDisplayName(g.source) + ' 无响应'));
     }
-    if (any) {
-      box.appendChild(grid);
+    let kept = 0;
+    (g.items || []).forEach(it => {
+      const entry = { it, source: g.source, srcIdx: idx, seq: seq++ };
+      if (!it.relevance) reserve.push(entry); // 0 或缺失都算零相关，扣押
+      else { relevant.push(entry); kept++; }
+    });
+    if (g.status !== 'fail' && kept === 0) emptyNames.push(srcDisplayName(g.source));
+    if (relevant.length) {
+      progress.textContent = answered < total
+        ? '已找到 ' + relevant.length + ' 条，还在问剩下的源（' + answered + '/' + total + '）…'
+        : '';
+      progress.classList.toggle('hidden', answered >= total);
+      render();
+    } else if (total) {
+      progress.textContent = '正在挨个源问一遍…（' + answered + '/' + total + '）';
+    }
+  };
+  const finish = () => {
+    progress.classList.add('hidden');
+    const fallback = relevant.length === 0 && reserve.length > 0;
+    if (fallback) {
+      reserve.sort((a, b) => (a.srcIdx - b.srcIdx) || (a.seq - b.seq));
+      grid.innerHTML = '';
+      reserve.forEach(x => grid.appendChild(makeCard(x.it, x.source)));
+      notice.textContent = '没找到名字对得上的，下面是各源返回的结果，可能用了别名';
+      notice.classList.remove('hidden');
     } else {
-      const e = document.createElement('div');
-      e.className = 'empty';
-      e.textContent = '全网都没翻到，换个名字试试？';
-      box.appendChild(e);
+      emptyNames.forEach(n => strip.appendChild(statusChip(n + ' 暂无内容')));
+      if (!relevant.length) {
+        const e = document.createElement('div');
+        e.className = 'empty';
+        e.textContent = '全网都没翻到，换个名字试试？';
+        box.appendChild(e);
+      }
     }
     refreshStoreCache();
+  };
+
+  try {
+    const res = await fetch('/api/search?stream=1&wd=' + encodeURIComponent(kw));
+    if (!res.ok || !res.body || !res.body.getReader) throw new Error('stream unavailable');
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (mySeq !== searchSeq) { reader.cancel().catch(() => {}); return; }
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        if (msg.total != null) total = msg.total;
+        else if (msg.group) onGroup(msg.index || 0, msg.group);
+      }
+    }
+    if (mySeq !== searchSeq) return;
+    finish();
   } catch (err) {
-    box.innerHTML = '<div class="empty">搜索翻车了，待会儿再试试</div>';
+    if (mySeq !== searchSeq) return;
+    // 流式通道不可用（老后端/无头环境）：退回整包接口，行为同旧版。
+    try {
+      const data = await api('/api/search?wd=' + encodeURIComponent(kw));
+      total = (data.groups || []).length;
+      (data.groups || []).forEach((g, i) => {
+        if (data.fallback) (g.items || []).forEach(it => { it.relevance = it.relevance || 4; });
+        onGroup(i, g);
+      });
+      finish();
+    } catch (e2) {
+      box.innerHTML = '<div class="empty">搜索翻车了，待会儿再试试</div>';
+    }
   }
 }
 function statusChip(text) {
@@ -509,58 +736,312 @@ function renderBrowseSources() {
   if (prev && enabledVodSources().some(s => s.url === prev)) sel.value = prev;
   browseState.src = sel.value || '';
   if (browseState.src) loadCategories();
-  else { $('#browseCats').innerHTML = ''; $('#browseGrid').innerHTML = '<div class="empty">还没有启用的点播源</div>'; }
+  else { browseState.cats = []; browseState.catsSrc = ''; $('#browseCats').innerHTML = ''; $('#browseGrid').innerHTML = '<div class="empty">还没有启用的点播源</div>'; }
+}
+function resetBrowseCursor() {
+  browseState.cursor = 1; browseState.hasMore = false;
+  browseState.loaded = 0; browseState.ids = new Set();
 }
 $('#browseSource').addEventListener('change', e => {
-  browseState = { src: e.target.value, t: '', pg: 1, pagecount: 1 };
+  // 换源：筛选全重置（各源字段口径不一），长尾分类回全部；
+  // 频道保持不变（频道是统一导航，换源不换频道；新源没有该
+  // 频道时 loadCategories 里回落「最新」）。
+  browseState.src = e.target.value; browseState.t = '';
+  browseState.filters = { sort: 'latest', genre: '', area: '', lang: '', year: '' };
+  browseState.sortAvail = null;
+  resetBrowseCursor();
+  renderBrowseFilters();
   loadCategories();
 });
-async function loadCategories() {
-  const cats = $('#browseCats');
-  cats.innerHTML = '';
-  try {
-    const data = await api('/api/categories?src=' + encodeURIComponent(browseState.src));
-    const all = [{ type_id: '', type_name: '全部' }].concat(data.categories || []);
-    all.forEach(c => {
-      const b = document.createElement('button');
-      b.textContent = c.type_name;
-      b.classList.toggle('active', String(c.type_id) === browseState.t);
-      b.addEventListener('click', () => {
-        browseState.t = String(c.type_id); browseState.pg = 1;
-        $$('#browseCats button').forEach(x => x.classList.toggle('active', x === b));
-        loadBrowse();
-      });
-      cats.appendChild(b);
-    });
-  } catch { /* 分类拉不到也能直接看全部 */ }
-  loadBrowse();
+/* 分类筛选行（朋友对比竞品提出）：排序/类型/地区/语言/年份，
+   每行横滑，手机竖屏不挤爆。切分类保留年份/地区/语言/排序，
+   类型与分类重叠故重置。 */
+const FILTER_ROWS = [
+  { key: 'sort', label: '排序', options: [['latest', '最新'], ['hot', '最热'], ['score', '好评']] },
+  { key: 'genre', label: '类型', options: [['', '全部类型'], ['喜剧', '喜剧'], ['爱情', '爱情'], ['动作', '动作'], ['科幻', '科幻'], ['剧情', '剧情'], ['悬疑', '悬疑'], ['恐怖', '恐怖'], ['战争', '战争'], ['犯罪', '犯罪'], ['奇幻', '奇幻'], ['动画', '动画'], ['纪录', '纪录']] },
+  { key: 'area', label: '地区', options: [['', '全部地区'], ['大陆', '大陆'], ['香港', '香港'], ['台湾', '台湾'], ['美国', '美国'], ['日本', '日本'], ['韩国', '韩国'], ['英国', '英国'], ['法国', '法国'], ['泰国', '泰国'], ['印度', '印度']] },
+  { key: 'lang', label: '语言', options: [['', '全部语言'], ['国语', '国语'], ['英语', '英语'], ['粤语', '粤语'], ['日语', '日语'], ['韩语', '韩语'], ['泰语', '泰语']] },
+];
+function yearOptions() {
+  const now = new Date().getFullYear();
+  const opts = [['', '全部年份']];
+  for (let y = now; y > now - 10; y--) opts.push([String(y), String(y)]);
+  opts.push(['older:' + (now - 10), '更早']);
+  return opts;
 }
-async function loadBrowse() {
+/* 筛选折叠（细筛后置）：默认只露排序行 +「筛选」按钮，已选
+   类型/地区/语言/年份以摘要露在按钮上（喜剧·2026），点开才
+   显示四行。手机竖屏与桌面都折叠（2026-12-16 形态优化：桌面
+   也先看到海报）；TV 冻结不动。展开状态存 localStorage。 */
+function browseFiltersCollapsible() {
+  if (IS_TV) return false;
+  if (IS_ANDROID) return window.matchMedia('(max-width: 720px)').matches;
+  return true;
+}
+function browseFilterSummary() {
+  const f = browseState.filters;
+  const parts = [f.genre, f.area, f.lang,
+    f.year ? (f.year.indexOf('older:') === 0 ? '更早' : f.year) : ''];
+  return parts.filter(Boolean).join('·');
+}
+function renderBrowseFilters() {
+  const box = $('#browseFilters');
+  if (!box) return;
+  box.innerHTML = '';
+  const collapsible = browseFiltersCollapsible();
+  const rows = FILTER_ROWS.concat([{ key: 'year', label: '年份', options: yearOptions() }]);
+  rows.forEach(row => {
+    if (collapsible && !browseState.filtersExpanded && row.key !== 'sort') return;
+    const div = document.createElement('div');
+    div.className = 'chips filter-row';
+    const lab = document.createElement('span');
+    lab.className = 'filter-label'; lab.textContent = row.label;
+    div.appendChild(lab);
+    row.options.forEach(([val, text]) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.classList.toggle('active', browseState.filters[row.key] === val);
+      if (row.key === 'sort' && val !== 'latest' && browseState.sortAvail && !browseState.sortAvail[val]) {
+        b.disabled = true;
+        b.title = '这个源没提供' + (val === 'hot' ? '热度' : '评分') + '数据';
+      }
+      b.addEventListener('click', () => {
+        if (browseState.filters[row.key] === val) return;
+        browseState.filters[row.key] = val;
+        resetBrowseCursor();
+        renderBrowseFilters();
+        loadBrowse(true);
+      });
+      div.appendChild(b);
+    });
+    if (row.key === 'sort' && collapsible) {
+      const toggle = document.createElement('button');
+      toggle.className = 'filters-toggle';
+      const summary = browseFilterSummary();
+      toggle.innerHTML = '';
+      toggle.appendChild(document.createTextNode(
+        browseState.filtersExpanded ? '收起筛选' : '筛选'));
+      if (summary) {
+        const s = document.createElement('span');
+        s.className = 'filter-summary';
+        s.textContent = ' · ' + summary;
+        toggle.appendChild(s);
+      }
+      toggle.appendChild(document.createTextNode(
+        browseState.filtersExpanded ? ' ▴' : ' ▾'));
+      toggle.setAttribute('aria-expanded', browseState.filtersExpanded ? 'true' : 'false');
+      if (summary) toggle.classList.add('has-summary');
+      toggle.addEventListener('click', () => {
+        browseState.filtersExpanded = !browseState.filtersExpanded;
+        try { localStorage.setItem('meowBrowseFiltersExpanded', browseState.filtersExpanded ? '1' : '0'); } catch { /* 存不了就只管本次 */ }
+        renderBrowseFilters();
+      });
+      div.appendChild(toggle);
+    }
+    box.appendChild(div);
+  });
+}
+/* 横竖屏/窗口宽度跨过手机断点时，筛选行折叠形态跟着切换 */
+if (window.matchMedia) {
+  const mq = window.matchMedia('(max-width: 720px)');
+  const onMq = () => renderBrowseFilters();
+  if (mq.addEventListener) mq.addEventListener('change', onMq);
+  else if (mq.addListener) mq.addListener(onMq);
+}
+/* 分类标签墙折叠（Si 反馈：默认源约 60 个标签铺 5 行太乱）：
+   默认只露「全部」+ 主类（电影/连续剧/综艺/动漫，源里有才显示）
+   + 当前选中分类（长尾分类选了也要看得见）+「更多分类」按钮；
+   点开显示全部。展开状态存 localStorage，下次进分类页保持。 */
+/* 主类别名：各源分类命名不统一（默认源2 就叫「电影片/综艺节目/
+   动画片」一类），只认标准名会让折叠行只剩「全部/连续剧」。
+   每组按顺序找第一个源里有的，精确匹配（trim 后），不做包含
+   匹配——「动作片」不能冒充电影、「国产剧」不能冒充连续剧。 */
+const BROWSE_MAIN_CATS = [
+  ['电影', '电影片', '影片'],
+  ['连续剧', '电视剧', '剧集'],
+  ['综艺', '综艺节目'],
+  ['动漫', '动画', '动画片'],
+];
+/* 频道行（统一一级导航）：可用性由后端按源分类映射算好下发，
+   前端只渲染；源没有的频道直接隐藏。点频道清掉长尾分类，
+   点长尾分类清掉频道——两者是同一层级的两种选法。 */
+function renderBrowseChannels() {
+  const box = $('#browseChannels');
+  if (!box) return;
+  box.innerHTML = '';
+  (browseState.channels || []).filter(c => c.available).forEach(c => {
+    const b = document.createElement('button');
+    b.textContent = c.name;
+    b.classList.toggle('active', browseState.channel === c.key && !browseState.t);
+    b.addEventListener('click', () => {
+      if (browseState.channel === c.key && !browseState.t) return;
+      browseState.channel = c.key;
+      browseState.t = '';
+      browseState.filters.genre = '';
+      resetBrowseCursor();
+      renderBrowseChannels();
+      renderBrowseCats(null);
+      renderBrowseFilters();
+      loadBrowse(true);
+    });
+    box.appendChild(b);
+  });
+}
+function renderBrowseCats(focusWhat) {
+  const box = $('#browseCats');
+  const all = browseState.cats;
+  box.innerHTML = '';
+  box.classList.toggle('cats-expanded', browseState.catsExpanded);
+  let visible = all;
+  if (!browseState.catsExpanded) {
+    visible = [];
+    const seen = new Set();
+    const push = c => { if (c && !seen.has(String(c.type_id))) { seen.add(String(c.type_id)); visible.push(c); } };
+    push(all[0]); /* 全部 */
+    BROWSE_MAIN_CATS.forEach(aliases => {
+      for (const name of aliases) {
+        const hit = all.find(c => String(c.type_name).trim() === name);
+        if (hit) { push(hit); break; }
+      }
+    });
+    push(all.find(c => String(c.type_id) === browseState.t)); /* 选中分类不藏 */
+  }
+  let focusBtn = null;
+  visible.forEach(c => {
+    const b = document.createElement('button');
+    b.textContent = c.type_name;
+    b.dataset.tid = String(c.type_id);
+    b.classList.toggle('active', String(c.type_id) === browseState.t &&
+      (browseState.t !== '' || !browseState.channel || browseState.channel === 'latest'));
+    b.addEventListener('click', () => {
+      const hadFocus = document.activeElement === b;
+      browseState.t = String(c.type_id);
+      browseState.channel = browseState.t ? '' : 'latest'; /* 全部=最新频道；长尾分类退出频道 */
+      renderBrowseChannels();
+      browseState.filters.genre = '';
+      resetBrowseCursor();
+      renderBrowseCats(hadFocus ? 'selected' : null);
+      renderBrowseFilters();
+      loadBrowse(true);
+    });
+    if (focusWhat === 'selected' && String(c.type_id) === browseState.t) focusBtn = b;
+    box.appendChild(b);
+  });
+  if (all.length > visible.length || browseState.catsExpanded) {
+    const more = document.createElement('button');
+    more.className = 'cats-toggle';
+    more.textContent = browseState.catsExpanded ? '收起 ▴' : '更多分类 ▾';
+    more.setAttribute('aria-expanded', browseState.catsExpanded ? 'true' : 'false');
+    more.addEventListener('click', () => {
+      browseState.catsExpanded = !browseState.catsExpanded;
+      try { localStorage.setItem('meowBrowseCatsExpanded', browseState.catsExpanded ? '1' : '0'); } catch { /* 存不了就只管本次 */ }
+      renderBrowseCats('toggle');
+    });
+    if (focusWhat === 'toggle') focusBtn = more;
+    box.appendChild(more);
+  }
+  /* 重渲染后把焦点还给原按钮，遥控/键盘不用重新找位置 */
+  if (focusBtn) focusBtn.focus();
+}
+/* TV 遥控确认键：按钮本身可聚焦（原生 tabindex），但 DPAD_CENTER
+   在部分 WebView 不生成 click，委托补一刀；preventDefault 挡掉
+   Enter 的原生 click，避免双触发。 */
+$('#browseCats').addEventListener('keydown', e => {
+  if (!IS_TV || e.repeat) return;
+  const b = e.target.closest ? e.target.closest('button') : null;
+  if (!b) return;
+  if (e.key === 'Enter' || e.keyCode === 23 || e.keyCode === 66) {
+    e.preventDefault();
+    b.click();
+  }
+});
+async function loadCategories() {
+  const srcAtStart = browseState.src;
+  renderBrowseFilters();
+  try {
+    const data = await api('/api/categories?src=' + encodeURIComponent(srcAtStart));
+    if (browseState.src !== srcAtStart) return; /* 已换源，旧响应作废 */
+    browseState.catsSrc = srcAtStart;
+    browseState.cats = [{ type_id: '', type_name: '全部' }].concat(data.categories || []);
+    browseState.channels = data.channels || [];
+    /* 换源后原选中分类不存在（或源改了分类）→ 回全部，不错乱 */
+    if (!browseState.cats.some(c => String(c.type_id) === browseState.t)) browseState.t = '';
+    /* 频道在新源不可用 → 回落最新；频道可用就保持（换源不换频道） */
+    if (browseState.channel && browseState.channel !== 'latest' &&
+        !browseState.channels.some(c => c.key === browseState.channel && c.available)) {
+      browseState.channel = 'latest';
+    }
+    renderBrowseChannels();
+    renderBrowseCats(null);
+  } catch {
+    /* 分类拉不到也能直接看全部；但别的源的旧标签墙不能留着误点 */
+    if (browseState.catsSrc !== srcAtStart) {
+      browseState.cats = []; browseState.t = ''; browseState.channels = [];
+      $('#browseCats').innerHTML = '';
+      renderBrowseChannels();
+    }
+  }
+  resetBrowseCursor();
+  loadBrowse(true);
+}
+async function loadBrowse(reset) {
+  if (browseState.loading) return;
+  browseState.loading = true;
   const grid = $('#browseGrid');
-  grid.innerHTML = '<div class="empty">正在翻…</div>';
+  const pager = $('#browsePager');
+  if (reset) grid.innerHTML = '<div class="empty">正在翻…</div>';
   try {
     const src = enabledVodSources().find(s => s.url === browseState.src) || { name: '', url: browseState.src };
+    const f = browseState.filters;
     const q = '/api/browse?src=' + encodeURIComponent(browseState.src) +
-      '&t=' + encodeURIComponent(browseState.t) + '&pg=' + browseState.pg;
+      '&t=' + encodeURIComponent(browseState.t) +
+      '&channel=' + encodeURIComponent(browseState.t ? '' : (browseState.channel || '')) +
+      '&pg=' + browseState.cursor +
+      '&sort=' + encodeURIComponent(f.sort) + '&genre=' + encodeURIComponent(f.genre) +
+      '&area=' + encodeURIComponent(f.area) + '&lang=' + encodeURIComponent(f.lang) +
+      '&year=' + encodeURIComponent(f.year);
     const data = await api(q);
-    browseState.pagecount = data.pagecount || 1;
-    const items = data.items || [];
-    grid.innerHTML = '';
-    if (!items.length) grid.innerHTML = '<div class="empty">这一页是空的</div>';
+    if (data.sortAvail) {
+      const changed = JSON.stringify(data.sortAvail) !== JSON.stringify(browseState.sortAvail);
+      browseState.sortAvail = data.sortAvail;
+      if (changed) renderBrowseFilters();
+    }
+    browseState.hasMore = !!data.hasMore;
+    browseState.cursor = data.nextPg || 0;
+    const items = (data.items || []).filter(it => {
+      const id = String(it.vod_id);
+      if (browseState.ids.has(id)) return false;
+      browseState.ids.add(id);
+      return true;
+    });
+    if (reset) grid.innerHTML = '';
     items.forEach(it => grid.appendChild(makeCard(it, src)));
-    const pager = $('#browsePager');
+    browseState.loaded += items.length;
+    if (!browseState.loaded) {
+      grid.innerHTML = '<div class="empty">' + (browseState.hasMore
+        ? '这一段没筛到符合的，点下面加载更多继续往后找'
+        : '没有符合筛选的片子，换个条件试试') + '</div>';
+    }
     pager.innerHTML = '';
-    const prev = document.createElement('button'); prev.className = 'mini-btn'; prev.textContent = '上一页';
-    prev.disabled = browseState.pg <= 1;
-    prev.onclick = () => { browseState.pg--; loadBrowse(); };
     const info = document.createElement('span');
-    info.textContent = `第 ${data.page || browseState.pg} / ${browseState.pagecount} 页 · 共 ${data.total} 部`;
-    const next = document.createElement('button'); next.className = 'mini-btn'; next.textContent = '下一页';
-    next.disabled = browseState.pg >= browseState.pagecount;
-    next.onclick = () => { browseState.pg++; loadBrowse(); };
-    pager.append(prev, info, next);
+    let note = '已加载 ' + browseState.loaded + ' 部';
+    if (data.filtered) note += ' · 已往后筛 ' + (data.scanned || 1) + ' 页源数据';
+    if ((f.sort === 'hot' || f.sort === 'score') && browseState.sortAvail && !browseState.sortAvail[f.sort]) {
+      note += ' · 该源未提供' + (f.sort === 'hot' ? '热度' : '评分') + '数据，按最新显示';
+    }
+    info.textContent = note;
+    pager.appendChild(info);
+    if (browseState.hasMore) {
+      const more = document.createElement('button');
+      more.className = 'mini-btn'; more.textContent = '加载更多';
+      more.onclick = () => loadBrowse(false);
+      pager.appendChild(more);
+    }
   } catch (err) {
-    grid.innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
+    if (reset) grid.innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
+    else toast(err.message);
+  } finally {
+    browseState.loading = false;
   }
 }
 
@@ -692,40 +1173,92 @@ function onProbesDone(src, detail) {
 }
 
 let detailAutoPlay = null;
+let playReturnView = 'home'; /* 同页播放的返回落点（列表页） */
+/* 自动选线：有续播记录按记录（线路已探死则换同集活线），否则
+   探测排序第一条（活线在前）第一集。用户主路径只点海报。 */
+function pickAutoPlay(src, detail) {
+  const lines = detail.lines || [];
+  if (!lines.length) return null;
+  const saved = resumeMap()[resumeKey(src, String(detail.vod_id))];
+  if (saved && lines[saved.line] && lines[saved.line].episodes[saved.ep]) {
+    let line = saved.line;
+    if (lineProbeState(src, detail, line) === false) {
+      const alt = firstOkLineWithEp(src, detail, saved.ep, line);
+      if (alt != null) line = alt;
+    }
+    return { line, ep: saved.ep, pos: saved.pos };
+  }
+  for (const li of lineDisplayOrder(src, detail)) {
+    if (lines[li].episodes.length) return { line: li, ep: 0, pos: 0 };
+  }
+  return null;
+}
 async function openDetail(src, id, autoplay) {
   detailAutoPlay = autoplay || null;
-  showView('detail');
-  const body = $('#detailBody');
-  body.innerHTML = '<div class="empty">正在拿详情…</div>';
+  if (currentView !== 'detail' && currentView !== 'play') playReturnView = currentView;
+  /* 详情播放同页（非 TV）：点海报直接进播放页，详情信息在播放页
+     下方；TV 冻结线保持原详情页流程。无播放地址时回落详情页
+     说明原因。 */
+  const directPlay = !IS_TV && !!autoplay;
+  if (directPlay) {
+    showView('play');
+    $('#playTitle').textContent = '正在拿详情…';
+    $('#playMsg').textContent = '';
+    $('#playDetailInfo').innerHTML = '';
+    $('#playLines').innerHTML = '';
+    $('#playEps').innerHTML = '';
+  } else {
+    showView('detail');
+    $('#detailBody').innerHTML = '<div class="empty">正在拿详情…</div>';
+  }
   try {
     const detail = await api('/api/detail?src=' + encodeURIComponent(src.url) + '&id=' + encodeURIComponent(id));
     currentDetail = { src, detail };
-    renderDetail();
-    if (detailAutoPlay) {
+    ensureProbes(src, detail);
+    let target = null;
+    if (detailAutoPlay === 'auto') target = pickAutoPlay(src, detail);
+    else if (detailAutoPlay) {
       let { line, ep } = detailAutoPlay;
       const wantPos = detailAutoPlay.pos;
-      detailAutoPlay = null;
-      // 探测结论还在（同一会话里看过这部片子）：原定线路若已探死，
-      // 默认播放就落到第一条活着且有同一集的线路上，别让用户对着
-      // 死线路干等。没有缓存结论时按原样播，不自作主张。
+      /* 探测结论还在（同一会话里看过这部片子）：原定线路若已探死，
+         默认播放就落到第一条活着且有同一集的线路上，别让用户对着
+         死线路干等。没有缓存结论时按原样播，不自作主张。 */
       if (lineProbeState(src, detail, line) === false) {
         const alt = firstOkLineWithEp(src, detail, ep, line);
         if (alt != null) line = alt;
       }
       if (detail.lines[line] && detail.lines[line].episodes[ep]) {
-        // 从历史/继续观看点进来的，把上次进度直接交给 startPlay
-        // （pendingSeek 优先于一切落点逻辑）：startPlay 里按线路
-        // 匹配续播记录的老路子，遇上探活换线就落空、进度丢失
-        // （Si 首测实锤）。点名续播就该按点名的位置落座。
-        if (wantPos > 5) pendingSeek = wantPos;
-        startPlay(line, ep);
+        target = { line, ep, pos: wantPos };
       }
     }
+    detailAutoPlay = null;
+    if (target) {
+      /* 从历史/继续观看点进来的，把上次进度直接交给 startPlay
+         （pendingSeek 优先于一切落点逻辑）：startPlay 里按线路
+         匹配续播记录的老路子，遇上探活换线就落空、进度丢失
+         （Si 首测实锤）。点名续播就该按点名的位置落座。 */
+      if (target.pos > 5) pendingSeek = target.pos;
+      startPlay(target.line, target.ep);
+      return;
+    }
+    /* 没得播（源没给播放地址）：回落详情页说明，不留在空播放页 */
+    if (directPlay && IS_ANDROID && navStack[navStack.length - 1] === 'play') navStack.pop();
+    renderDetail();
+    showView('detail');
   } catch (err) {
-    body.innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
+    detailAutoPlay = null;
+    if (directPlay) {
+      $('#playTitle').textContent = '';
+      $('#playMsg').textContent = err.message;
+    } else {
+      $('#detailBody').innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
+    }
   }
 }
-$('#detailBack').addEventListener('click', () => showView('home'));
+$('#detailBack').addEventListener('click', () => {
+  if (IS_ANDROID && window.meowHandleBack()) return;
+  showView('home');
+});
 function renderDetail() {
   const { src, detail } = currentDetail;
   const body = $('#detailBody');
@@ -843,6 +1376,7 @@ function resumeKey(src, id) { return src.url + '|' + id; }
 function saveResume(pos) {
   if (!playCtx) return;
   const { src, detail, line, ep } = playCtx;
+  if (historySuppressedKey === src.url + '|' + String(detail.vod_id)) return;
   recordHistory({
     sourceUrl: src.url, source: src.name, vodId: String(detail.vod_id),
     name: detail.vod_name, pic: detail.vod_pic,
@@ -853,6 +1387,7 @@ function saveResume(pos) {
 function stopPlayback() {
   const v = $('#video');
   if (playCtx) saveResume(v.currentTime);
+  historySuppressedKey = null;
   if (hls) { hls.destroy(); hls = null; }
   v.pause();
   v.removeAttribute('src');
@@ -888,6 +1423,8 @@ function showPlayError(details) {
   const msg = $('#playMsg');
   if (!playCtx) {
     msg.textContent = '播放出了点问题（' + details + '），换个线路或集数试试';
+  linesExpanded = true; /* 失败时把换线入口展开，不让用户找 */
+  renderPlaySide();
     return;
   }
   deadLinesThisPlay.add(playCtx.line);
@@ -898,8 +1435,10 @@ function showPlayError(details) {
     return;
   }
   msg.textContent = '播放出了点问题（' + details + '），换个线路或集数试试';
+  linesExpanded = true; /* 失败时把换线入口展开，不让用户找 */
+  renderPlaySide();
   const manual = firstOkLineWithEp(playCtx.src, playCtx.detail, playCtx.ep, playCtx.line);
-  if (manual == null) return;
+  if (manual == null || deadLinesThisPlay.has(manual)) return;
   const b = document.createElement('button');
   b.className = 'mini-btn switch-line-btn';
   b.textContent = '换到' + lineLabel(manual);
@@ -914,18 +1453,69 @@ function switchLineKeepPos(lineIdx) {
   pendingSeek = pos > 0 ? pos : null;
   startPlay(lineIdx, playCtx.ep);
 }
+/* 播放页同页详情：简介/主演/评分/收藏在播放器下方，桌面右侧栏
+   选集、手机选集在播放器下方（play-layout 响应式已有）。 */
+let playInfoKey = '';
+function renderPlayInfo() {
+  if (!currentDetail) return;
+  const { src, detail } = currentDetail;
+  const key = src.url + '|' + String(detail.vod_id);
+  if (key === playInfoKey) return;
+  playInfoKey = key;
+  const box = $('#playDetailInfo');
+  box.innerHTML = '';
+  const rows = [
+    ['评分', parseFloat(detail.vod_score) > 0 ? parseFloat(detail.vod_score).toFixed(1) : ''],
+    ['类型', [detail.type_name, detail.vod_year, detail.vod_area].filter(Boolean).join(' · ')],
+    ['状态', detail.vod_remarks],
+    ['主演', detail.vod_actor],
+    ['导演', detail.vod_director],
+    ['来源', srcDisplayName(src)],
+  ].filter(r => r[1]);
+  const meta = document.createElement('div');
+  meta.className = 'play-detail-meta';
+  meta.innerHTML = rows.map(r => `<p>${esc(r[0])}：<b>${esc(r[1])}</b></p>`).join('');
+  box.appendChild(meta);
+  const favBtn = document.createElement('button');
+  favBtn.className = 'mini-btn';
+  favBtn.textContent = '收藏';
+  updateFavBtn(favBtn);
+  favBtn.addEventListener('click', async () => {
+    try {
+      const res = await apiPost('/api/favorites/toggle', {
+        sourceUrl: src.url, source: src.name, vodId: String(detail.vod_id),
+        name: detail.vod_name, pic: detail.vod_pic, remarks: detail.vod_remarks,
+      });
+      toast(res.favorited ? '收藏好了' : '取消收藏了');
+      updateFavBtn(favBtn, res.favorited);
+    } catch (e) { toast(e.message); }
+  });
+  box.appendChild(favBtn);
+  if (detail.vod_content) {
+    const desc = document.createElement('div');
+    desc.className = 'detail-desc';
+    desc.textContent = detail.vod_content;
+    box.appendChild(desc);
+  }
+}
 function startPlay(lineIdx, epIdx) {
   if (!currentDetail) return;
   const { src, detail } = currentDetail;
   const line = detail.lines[lineIdx];
   if (!line || !line.episodes[epIdx]) return;
   if (!playCtx || playCtx.detail !== detail || playCtx.ep !== epIdx) deadLinesThisPlay = new Set();
+  if (!playCtx || playCtx.detail !== detail) linesExpanded = false;
+  historySuppressedKey = null; // 用户主动点播 = 重新开始记录
+  tvArrowLast = null; // 切集（含片尾自动下一集）后双击状态清零，防叠跳两集
+  if (tvPress) { clearTimeout(tvPress.timer); tvPress = null; }
   playCtx = { src, detail, line: lineIdx, ep: epIdx };
   showView('play');
   const epName = epDisplayName(detail, lineIdx, epIdx);
   $('#playTitle').textContent = epName ? detail.vod_name + ' · ' + epName : detail.vod_name;
-  $('#playMsg').textContent = lineLabel(lineIdx) + '（' + srcDisplayName(src) + '）';
+  /* 藏线路：正常播放不报线路名，只露来源；线路只在失败/换线时出现 */
+  $('#playMsg').textContent = srcDisplayName(src) ? '来源：' + srcDisplayName(src) : '';
   if (pendingPlayMsg) { $('#playMsg').textContent = pendingPlayMsg; pendingPlayMsg = null; }
+  renderPlayInfo();
   renderPlaySide();
 
   const v = $('#video');
@@ -943,7 +1533,7 @@ function startPlay(lineIdx, epIdx) {
       : (settings.skipIntro || 0);
 
   if (window.Hls && Hls.isSupported()) {
-    hls = new Hls({ maxBufferLength: 60 });
+    hls = new Hls(IS_TV ? { maxBufferLength: 30, capLevelToPlayerSize: true } : { maxBufferLength: 60 });
     hls.loadSource(url);
     hls.attachMedia(v);
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -969,7 +1559,12 @@ function startPlay(lineIdx, epIdx) {
   // 把焦点画进自带控件里，全屏按钮上常驻一个焦点框，看着像粘住
   // （Si 发现的）。焦点回正文时谁都不会被空格激活，空格 / 方向键
   // 全归捕获阶段的接管处理，不靠焦点。
-  if (document.activeElement && document.activeElement !== document.body) {
+  if (IS_TV) {
+    /* TV 焦点要有落点：当前集按钮（侧栏重建后旧焦点已失效），
+       没有侧栏就落播放钮。OK/方向键走捕获接管，不靠焦点。 */
+    const cur = document.querySelector('#playEps button.active') || $('#pbPlay');
+    if (cur) cur.focus();
+  } else if (document.activeElement && document.activeElement !== document.body) {
     document.activeElement.blur();
   }
 }
@@ -980,17 +1575,21 @@ function stopPlaybackKeepCtx() {
   v.removeAttribute('src');
   v.load();
 }
+let linesExpanded = false;
 function renderPlaySide() {
   const linesBox = $('#playLines');
   linesBox.innerHTML = '';
-  // 只有一条线路时不摆线路切换（和孤集不显示「HD」一个道理：单个就
-  // 安安静静，多了才给选择）。≥2 条才渲染切换 chip。
+  // 藏线路：只有一条线路时不露任何线路 UI；多线路收进「换线」
+  // 次级入口，默认折叠，点开才摆线路 chip。TV 冻结线保持原样
+  // （chip 直接露，遥控少走一步）。
   const multiLine = playCtx.detail.lines.length >= 2;
   linesBox.classList.toggle('hidden', !multiLine);
   if (multiLine) {
+    const dead = deadLineSet(playCtx.src, playCtx.detail);
+    const panel = document.createElement('div');
+    panel.className = 'chips lines-panel';
     // 探测结论可用时活着的 chip 在前、死的沉底变灰；正在播的那条
     // 只是位置和样式变，绝不因为重排被换掉（li 仍是原始下标）。
-    const dead = deadLineSet(playCtx.src, playCtx.detail);
     lineDisplayOrder(playCtx.src, playCtx.detail).forEach(li => {
       const line = playCtx.detail.lines[li];
       const b = document.createElement('button');
@@ -999,8 +1598,20 @@ function renderPlaySide() {
       b.classList.toggle('active', li === playCtx.line);
       b.classList.toggle('dead', dead.has(li));
       b.addEventListener('click', () => startPlay(li, Math.min(playCtx.ep, line.episodes.length - 1)));
-      linesBox.appendChild(b);
+      panel.appendChild(b);
     });
+    if (IS_TV) {
+      linesBox.appendChild(panel);
+    } else {
+      const toggle = document.createElement('button');
+      toggle.className = 'mini-btn lines-toggle';
+      toggle.textContent = linesExpanded ? '收起线路 ▴' : '换线 ▾';
+      toggle.setAttribute('aria-expanded', linesExpanded ? 'true' : 'false');
+      toggle.addEventListener('click', () => { linesExpanded = !linesExpanded; renderPlaySide(); });
+      linesBox.appendChild(toggle);
+      panel.classList.toggle('hidden', !linesExpanded);
+      linesBox.appendChild(panel);
+    }
   }
   const eps = $('#playEps');
   eps.innerHTML = '';
@@ -1032,9 +1643,17 @@ function renderPlaySide() {
   $('#nextEp').disabled = kind !== 'episodes' || playCtx.ep >= line.episodes.length - 1;
 }
 $('#playBack').addEventListener('click', () => {
-  if (currentDetail) renderDetail(); // 带上探测结论的最新排法再回去
-  showView('detail');
+  if (IS_ANDROID && window.meowHandleBack()) return;
+  if (IS_TV) {
+    if (currentDetail) renderDetail(); // 带上探测结论的最新排法再回去
+    showView('detail');
+    return;
+  }
+  /* 同页播放：返回直接回列表（来时那页），不再绕详情页 */
+  showView(playReturnView || 'home');
+  renderViewOnReturn(playReturnView || 'home');
 });
+$('#playBack').textContent = IS_TV ? '← 返回详情' : '← 返回';
 $('#rateSel').addEventListener('change', e => {
   const v = parseFloat(e.target.value) || 1;
   $('#video').playbackRate = v;
@@ -1063,28 +1682,74 @@ window.addEventListener('beforeunload', () => { if (playCtx) saveResume(video.cu
 
 /* Player chrome auto-fade: while a video is playing, fade the title and
    controls back after a few idle seconds (video is the hero); any mouse
-   movement or pause brings them right back. */
+   movement or pause brings them right back.
+   TV（2026-12-16 真机反馈全屏进度条不隐藏）：遥控无 hover 概念，
+   但盒子指针常驻画面上会让 .video-wrap:hover 把控制条顶回来
+   （CSS 里 platform-tv 的 idle 规则压过 hover）；JS 侧 TV 单独
+   计时 3 秒，任意遥控按键先唤出再重置计时（不吞按键动作），
+   暂停/缓冲/报错/弹窗打开时常显。桌面/手机维持原 2.6 秒逻辑。 */
 let idleTimer = null;
-function armIdleFade() {
-  clearTimeout(idleTimer);
+let tvChromeHold = false; /* TV：缓冲/报错期间钉住控制条 */
+function tvOverlayOpen() {
+  return $$('.modal, .play-overlay').some(m => !m.classList.contains('hidden'));
+}
+function showPlayerChrome() {
   var playLayoutEl = document.querySelector('.play-layout');
   if (playLayoutEl) playLayoutEl.classList.remove('idle');
+}
+function armIdleFade() {
+  clearTimeout(idleTimer);
+  showPlayerChrome();
+  if (IS_TV && (tvChromeHold || video.paused || video.ended)) return;
   idleTimer = setTimeout(() => {
-    if (playCtx && !video.paused && !video.ended) {
-      var playLayoutEl2 = document.querySelector('.play-layout');
-      if (playLayoutEl2) playLayoutEl2.classList.add('idle');
+    if (!playCtx || video.paused || video.ended) return;
+    if (IS_TV && (tvChromeHold || tvOverlayOpen())) {
+      /* 浮层/缓冲期间不隐藏；轮询复查，浮层关掉后约 1 秒内
+         恢复隐藏计时（关浮层的按键本身也会重新 arm） */
+      idleTimer = setTimeout(armIdleFade, 1000);
+      return;
     }
-  }, 2600);
+    var playLayoutEl2 = document.querySelector('.play-layout');
+    if (playLayoutEl2) playLayoutEl2.classList.add('idle');
+  }, IS_TV ? 3000 : 2600);
 }
 document.addEventListener('mousemove', () => {
   if (playCtx && !$('#view-play').classList.contains('hidden')) armIdleFade();
 });
+if (IS_TV) {
+  /* 任意遥控按键（方向/OK/返回/菜单/媒体键）先唤出控制条并
+     重置计时；只 arm 不拦截，OK 暂停、左右快进等动作照常执行，
+     第一次按键不被吞。捕获阶段注册但不 stopPropagation。 */
+  document.addEventListener('keydown', () => {
+    if (playCtx && !$('#view-play').classList.contains('hidden')) armIdleFade();
+  }, true);
+  video.addEventListener('waiting', () => { tvChromeHold = true; armIdleFade(); });
+  video.addEventListener('stalled', () => { tvChromeHold = true; armIdleFade(); });
+  video.addEventListener('error', () => { tvChromeHold = true; armIdleFade(); });
+  video.addEventListener('playing', () => { tvChromeHold = false; armIdleFade(); });
+}
 video.addEventListener('pause', () => {
   clearTimeout(idleTimer);
-  var playLayoutEl = document.querySelector('.play-layout');
-  if (playLayoutEl) playLayoutEl.classList.remove('idle');
+  showPlayerChrome();
+});
+video.addEventListener('ended', () => {
+  if (!IS_TV) return; /* 桌面/手机维持原行为 */
+  clearTimeout(idleTimer);
+  showPlayerChrome();
 });
 video.addEventListener('play', armIdleFade);
+
+/* 安卓常亮（test7 审计）：竖屏小窗播放也要防息屏，不只全屏。
+   播放中请求常亮，暂停/播完释放；全屏的常亮由壳独立持有，
+   两边任一成立屏幕就不睡。桌面无此桥，静默跳过。 */
+function setKeepScreenOn(on) {
+  if (!IS_ANDROID || !window.MeowWatchAndroid
+      || typeof window.MeowWatchAndroid.setKeepScreenOn !== 'function') return;
+  try { window.MeowWatchAndroid.setKeepScreenOn(on); } catch (e) { /* 旧壳无此方法 */ }
+}
+video.addEventListener('playing', () => setKeepScreenOn(true));
+video.addEventListener('pause', () => setKeepScreenOn(false));
+video.addEventListener('ended', () => setKeepScreenOn(false));
 
 /* ---------- window chrome: our own title zone (round 14) ----
    The window is frameless; the sidebar and the header strip are the
@@ -1165,6 +1830,8 @@ function syncFSUI() {
   $('#fsBtn').textContent = fsOn ? '退出全屏' : '全屏';
   if (fsOn) {
     armIdleFade();
+  } else if (IS_TV) {
+    armIdleFade(); /* TV 退全屏后播放中仍按 3 秒隐藏 */
   } else {
     clearTimeout(idleTimer);
     var playLayoutEl = document.querySelector('.play-layout');
@@ -1234,6 +1901,119 @@ function seekKey(delta) {
   clearTimeout(seekTimer);
   seekTimer = setTimeout(flushSeek, 300);
 }
+/* TV 双击左右键跳集（2026-12-16 Si 真机反馈片尾连点右键无效——
+   此前双击跳集未实现，连按只是被 seekKey 合并成快进，片尾夹紧
+   后毫无反应）。方案定版：双击右=下一集、双击左=上一集，单击
+   仍 ±5 秒。取舍：单击立即快进不等待判定（手感不拖），450ms 内（手机遥控 App 连点比实体遥控慢，窗口放宽）
+   第二下同向改判跳集——第一下的 5 秒快进随切集自然覆盖，不回滚。
+   长按连发（repeat）只快进不算双击。片尾 ended 状态同样生效；
+   自动下一集已先跳走时 startPlay 已清状态，第二下只算新一集的
+   单击快进，不叠跳两集。桌面/手机不走这里。 */
+function tvJumpEpisode(dir) {
+  if (!playCtx) return;
+  const line = playCtx.detail.lines[playCtx.line];
+  const eps = (line && line.episodes) || [];
+  const target = playCtx.ep + dir;
+  if (lineKind(line) !== 'episodes' || target < 0 || target >= eps.length) {
+    toast(dir > 0 ? '已是最后一集' : '已是第一集');
+    return;
+  }
+  /* 取消第一下攒下的待刷快进，免得落到新一集上 */
+  clearTimeout(seekTimer);
+  seekTimer = null;
+  seekAccum = 0;
+  const saved = resumeMap()[resumeKey(playCtx.src, String(playCtx.detail.vod_id))];
+  startPlay(playCtx.line, target);
+  /* 历史/续播立刻落到新一集（有该集旧进度则保留，否则从片头记） */
+  saveResume(saved && saved.line === playCtx.line && saved.ep === target && saved.pos > 5
+    ? saved.pos : (settings.skipIntro || 0));
+  armIdleFade(); /* 控制条唤出，播放后 3 秒自动隐藏 */
+  const epName = epDisplayName(playCtx.detail, playCtx.line, target);
+  toast(epName ? '已切到 ' + epName : (dir > 0 ? '下一集' : '上一集'));
+}
+/* 长按快进（跳广告）：步进随按住时长加速，目标不越过已缓冲
+   范围（方案既定：不硬跳未加载段）。seekKey 的合并机制会把
+   连发累加、停手一次跳完；这里只负责算步长与缓冲夹紧。 */
+function tvLongSeek(dir, heldMs) {
+  const step = heldMs < 1000 ? 5 : heldMs < 2500 ? 10 : 15;
+  if (dir > 0 && video.buffered && video.buffered.length) {
+    let bufEnd = 0;
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (video.buffered.end(i) > bufEnd) bufEnd = video.buffered.end(i);
+    }
+    const target = video.currentTime + seekAccum + step;
+    if (bufEnd > video.currentTime && target > bufEnd) {
+      const room = Math.floor(bufEnd - video.currentTime - seekAccum);
+      if (room > 0) seekKey(room);
+      toast('快进至 ' + fmtTime(Math.min(bufEnd, video.duration || bufEnd)) + '（缓冲边缘）');
+      return;
+    }
+  }
+  seekKey(dir * step);
+  const t = Math.min(Math.max(0, video.currentTime + seekAccum), video.duration || 0);
+  toast((dir > 0 ? '快进至 ' : '快退至 ') + fmtTime(t));
+}
+/* 按压状态机（2026-12-16 Si 真机反馈：非全屏长按右键跳广告
+   误触跳集）。旧逻辑只看两次 keydown 间隔——长按时遥控连发
+   若 repeat 标记不可靠（手机遥控 App / WebView 83 均可能把
+   连发报成普通 keydown），第二下落在 450ms 窗口内就被判
+   双击跳集。新逻辑用按压时长区分：双击只认两次短点按
+   （keydown→keyup <250ms），跳集在第二次松开时触发；任一
+   次按压超过 250ms（定时器判定，不依赖 keyup/repeat 到达）
+   或出现 repeat，立即转长按：取消跳集候选、持续加速快进，
+   松开后也不留候选，紧跟的短按不跳集。keyup 丢失时靠
+   250ms 定时器转长按、下一记 keydown 按长按续发处理。 */
+function tvPressLong() {
+  if (!tvPress || tvPress.long) return;
+  tvPress.long = true;
+  tvPress.second = false;
+  tvArrowLast = null;
+}
+function tvArrowKey(dir, repeat) {
+  const now = Date.now();
+  if (tvPress && tvPress.dir === dir) {
+    /* 同键未松开又来 keydown：repeat 连发，或 repeat 标记丢失的
+       离散连发，或 keyup 丢失后的第二下点按。间隔 <130ms 是
+       连发节奏；已转长按的一律长按续发；只有未转长按且间隔
+       够开，才可能是 keyup 丢失的第二下短点按。 */
+    if (!repeat && !tvPress.long && now - tvPress.lastAt >= 130) {
+      clearTimeout(tvPress.timer);
+      const second = !!(tvArrowLast && tvArrowLast.dir === dir && now - tvArrowLast.upAt <= 450)
+        || tvPress.second;
+      tvPress = { dir, downAt: now, lastAt: now, long: false, second,
+        timer: setTimeout(tvPressLong, 260) };
+      seekKey(dir * 5);
+      return;
+    }
+    tvPress.lastAt = now;
+    tvPressLong();
+    tvLongSeek(dir, now - tvPress.downAt);
+    return;
+  }
+  if (repeat) { /* 无按压记录的连发（keyup/首下丢失）：按长按处理 */
+    tvPress = { dir, downAt: now - 300, lastAt: now, long: true, second: false, timer: null };
+    tvArrowLast = null;
+    tvLongSeek(dir, 300);
+    return;
+  }
+  if (tvPress) clearTimeout(tvPress.timer);
+  const second = !!(tvArrowLast && tvArrowLast.dir === dir && now - tvArrowLast.upAt <= 450);
+  tvPress = { dir, downAt: now, lastAt: now, long: false, second,
+    timer: setTimeout(tvPressLong, 260) };
+  seekKey(dir * 5); /* 单击立即快进，不等双击判定 */
+}
+function tvArrowKeyUp(dir) {
+  if (!tvPress || tvPress.dir !== dir) return;
+  const now = Date.now();
+  const held = now - tvPress.downAt;
+  const wasLong = tvPress.long || held >= 250;
+  const second = tvPress.second;
+  clearTimeout(tvPress.timer);
+  tvPress = null;
+  if (wasLong) { tvArrowLast = null; return; } /* 长按松开不留候选 */
+  if (second) { tvArrowLast = null; tvJumpEpisode(dir); return; }
+  tvArrowLast = { dir, upAt: now };
+}
 /* 上下方向键调音量：一步 5%，按住连发连续增减；调高时顺带取消
    静音。音量没有进度条那样的常驻可视反馈，借 toast 当 OSD 报
    一下当前百分比（连按只刷新同一条，不刷屏）。 */
@@ -1275,6 +2055,7 @@ $('#fsBtn').addEventListener('click', toggleFullscreen);
    就成了"再按一次这个按钮"（粘在退出全屏上最坑）。点完就 blur，
    焦点回正文，配合 startPlay 里每集一次的焦点释放双保险。 */
 $('#view-play').addEventListener('click', e => {
+  if (IS_TV) return; /* TV 焦点不能丢：blur 后遥控导航从头来 */
   const b = e.target && e.target.closest ? e.target.closest('button') : null;
   if (b) b.blur();
 });
@@ -1290,6 +2071,7 @@ const svgPauseIcon = '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true
 const svgVolIcon = '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 010 6"/></svg>';
 const svgMuteIcon = '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z"/><path d="M16 9l6 6M22 9l-6 6"/></svg>';
 const pbSeek = $('#pbSeek'), pbVol = $('#pbVol'), pbTime = $('#pbTime');
+if (IS_TV) pbSeek.tabIndex = -1; /* 进度走左右键，滑杆不抢焦点 */
 let pbScrubbing = false;
 function fmtTime(s) {
   if (!isFinite(s) || s < 0) s = 0;
@@ -1331,10 +2113,20 @@ $('#pbFs').addEventListener('click', toggleFullscreen);
    自制迷你模式。 */
 $('#pbPip').addEventListener('click', async e => {
   e.currentTarget.blur();
+  if (IS_TV) return; /* TV 版没有画中画（按钮已隐藏，双保险） */
   if (IS_ANDROID && window.MeowWatchAndroid) {
     // Android WebView 不支持 HTML5 PiP，走原生画中画（壳层桥）。
+    // 把视频真实尺寸和屏幕位置传给壳：比例对了，大窗才是满画
+    // 面而不是黑边；窗口大小本身归系统管（双击档位/双指缩放）。
     try {
-      if (window.MeowWatchAndroid.enterPip()) return;
+      const v = $('#video');
+      const r = v.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const ok = window.MeowWatchAndroid.enterPip(
+        v.videoWidth || 16, v.videoHeight || 9,
+        Math.round(r.left * dpr), Math.round(r.top * dpr),
+        Math.round(r.right * dpr), Math.round(r.bottom * dpr));
+      if (ok) return;
     } catch { /* 落到下面报不支持 */ }
     $('#playMsg').textContent = '这台设备不支持画中画';
     return;
@@ -1392,28 +2184,68 @@ video.addEventListener('dblclick', toggleFullscreen);
    方向键同理，焦点在倍速下拉上时还会去改倍速。捕获阶段拦下并
    阻断传播，这些键只做播放该做的事；按钮改用回车触发，鼠标
    点击不受影响。 */
+/* TV 遥控确认键（OK 键）：进 WebView 后各家盒子给的键值不一，
+   常见有 Enter / NumpadEnter / MediaPlayPause，keyCode 则有
+   13（回车）、23（DPAD_CENTER）、66（ENTER）、85
+   （MEDIA_PLAY_PAUSE）。TV1 真机实测方向键能到 JS、OK 键
+   点了不暂停——因为旧逻辑只认空格。只在 TV 播放页接管，
+   浏览页确认键选焦点、桌面回车激活按钮都不受影响。 */
+function isTvConfirmKey(e) {
+  if (!IS_TV) return false;
+  if (e.key === 'Enter' || e.key === 'MediaPlayPause'
+    || e.key === 'MediaPlay' || e.key === 'MediaPause') return true;
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') return true;
+  const kc = e.keyCode || e.which || 0;
+  return kc === 13 || kc === 23 || kc === 66 || kc === 85;
+}
 function playerKeyOwned(e) {
   if ($('#view-play').classList.contains('hidden')) return false;
   const tag = (e.target && e.target.tagName) || '';
+  const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+    || e.key === 'ArrowUp' || e.key === 'ArrowDown';
+  /* TV 非全屏播放中焦点可能落在进度/音量滑杆或选集按钮上：
+     方向键一律走播放控制，不让滑杆抢键或焦点乱跳；选集浮层/
+     弹窗打开时除外（那时方向键要走焦点选择）。 */
+  if (IS_TV && isArrow) {
+    if (typeof tvOverlayOpen === 'function' && tvOverlayOpen()) return false;
+    if (tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return false;
+    return true;
+  }
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
   if (e.target && e.target.isContentEditable) return false;
   return e.code === 'Space' || e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'
-    || e.key === 'ArrowUp' || e.key === 'ArrowDown';
+    || e.key === 'ArrowUp' || e.key === 'ArrowDown' || isTvConfirmKey(e);
 }
 document.addEventListener('keydown', e => {
   if (!playerKeyOwned(e)) return;
   e.preventDefault();
   e.stopPropagation();
-  if (e.key === 'ArrowLeft') seekKey(-5);
-  else if (e.key === 'ArrowRight') seekKey(5);
+  if (IS_TV && typeof armIdleFade === 'function') armIdleFade(); /* 遥控唤出控制条 */
+  if (e.key === 'ArrowLeft') { if (IS_TV) tvArrowKey(-1, e.repeat); else seekKey(-5); }
+  else if (e.key === 'ArrowRight') { if (IS_TV) tvArrowKey(1, e.repeat); else seekKey(5); }
   else if (e.key === 'ArrowUp') volumeBy(0.05);
   else if (e.key === 'ArrowDown') volumeBy(-0.05);
-  else if (!e.repeat) togglePlay();
+  else if (!e.repeat) {
+    /* MediaPlay/MediaPause 是定向键，只往对应状态切；其余
+       （空格/OK/MediaPlayPause）都是暂停-播放切换 */
+    if (e.key === 'MediaPlay') { if (video.paused) togglePlay(); }
+    else if (e.key === 'MediaPause') { if (!video.paused) togglePlay(); }
+    else togglePlay();
+  }
 }, true);
 document.addEventListener('keyup', e => {
-  // keyup 只需要兜空格（按钮的空格激活发生在松开时）；方向键无此问题。
+  // keyup 兜空格（按钮空格激活在松开时）与 TV 确认键，
+  // 防止焦点按钮被激活造成双重动作。TV 方向键松开还要结算
+  // 点按/长按状态机（短双击在第二次松开时跳集）。
+  if (IS_TV && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+    && !$('#view-play').classList.contains('hidden')) {
+    e.preventDefault();
+    e.stopPropagation();
+    tvArrowKeyUp(e.key === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
   if (!playerKeyOwned(e)) return;
-  if (!(e.code === 'Space' || e.key === ' ')) return;
+  if (!(e.code === 'Space' || e.key === ' ' || isTvConfirmKey(e))) return;
   e.preventDefault();
   e.stopPropagation();
 }, true);
@@ -1597,11 +2429,43 @@ $('#resetConfirm').addEventListener('click', async () => {
    静静返回空，一个字都不弹。导入：先过软件自己的确认弹窗，绑定
    再弹打开框选文件，后端校验＋整体替换，成功返回 'imported'，
    前端把全局状态整个重拉一遍。 */
+/* 安卓桥是异步回调式（系统文件选择器选完才回来），包成 Promise
+   和桌面绑定同形：导出 resolve 一句可 toast 的话（取消为空），
+   导入 resolve 'imported'（取消为空），失败 reject 带人话。 */
+let backupPending = null;
+window.meowBackupResult = (ok, msg) => {
+  if (!backupPending) return;
+  const p = backupPending;
+  backupPending = null;
+  if (ok) p.resolve(msg);
+  else if (!msg) p.resolve(''); // 用户取消，安安静静
+  else p.reject(new Error(msg));
+};
+function androidBackup(kind) {
+  return new Promise((resolve, reject) => {
+    backupPending = { resolve, reject };
+    try {
+      if (kind === 'export') window.MeowWatchAndroid.exportConfig();
+      else window.MeowWatchAndroid.importConfig();
+    } catch (e) {
+      backupPending = null;
+      reject(e);
+    }
+  });
+}
+const hasAndroidBackup = () => IS_ANDROID && window.MeowWatchAndroid
+  && typeof window.MeowWatchAndroid.exportConfig === 'function';
+if (IS_ANDROID) {
+  const hint = document.querySelector('#configBackupPanel .hint');
+  if (hint) hint.textContent = '把你的源、收藏和设置打包存到文件管理里，换手机也不怕。';
+}
 $('#exportCfgBtn').addEventListener('click', async () => {
-  if (typeof window.litevExportConfig !== 'function') { toast('这个功能要在软件窗口里用哦'); return; }
   $('#backupMsg').textContent = '';
   try {
-    const msg = await window.litevExportConfig();
+    let msg;
+    if (hasAndroidBackup()) msg = await androidBackup('export');
+    else if (typeof window.litevExportConfig === 'function') msg = await window.litevExportConfig();
+    else { toast('这个功能要在软件窗口里用哦'); return; }
     if (msg) toast(msg);
   } catch (e) { toast(e.message || '导出失败啦，再试一次吧'); }
 });
@@ -1609,9 +2473,11 @@ $('#importCfgBtn').addEventListener('click', () => $('#importModal').classList.r
 $('#importCancel').addEventListener('click', () => $('#importModal').classList.add('hidden'));
 $('#importConfirm').addEventListener('click', async () => {
   $('#importModal').classList.add('hidden');
-  if (typeof window.litevImportConfig !== 'function') { toast('这个功能要在软件窗口里用哦'); return; }
   try {
-    const r = await window.litevImportConfig();
+    let r;
+    if (hasAndroidBackup()) r = await androidBackup('import');
+    else if (typeof window.litevImportConfig === 'function') r = await window.litevImportConfig();
+    else { toast('这个功能要在软件窗口里用哦'); return; }
     if (r === 'imported') {
       await reinitAfterImport();
       toast('导入好啦，欢迎回来');
@@ -1643,12 +2509,22 @@ async function reinitAfterImport() {
    （个别源/浏览器策略）就本会话关掉，绝不影响播放本身。暂停时停在
    最后一帧，光定格不闪；全屏和离开播放页时光自动收起。 */
 const ambient = { fails: 0, dead: false };
+/* 安卓氛围光默认关（test7 审计）：每 160ms 抽帧+大面积 blur 在手机
+   上耗电发热。配置里 ambientGlow 缺省为开且分不清「用户开的」还是
+   「默认的」，所以安卓端以本机 opt-in 标记为准：用户在设置里亲手
+   打开过才跑；桌面维持原默认开。 */
+function ambientEnabled() {
+  if (!settings || settings.ambientGlow === false) return false;
+  if (!IS_ANDROID) return true;
+  try { return localStorage.getItem('meowAmbientAndroid') === '1'; }
+  catch (e) { return false; }
+}
 function ambientTick() {
   const c = $('#ambientGlow');
   const bg = $('#ambientBg');
   if (!c && !bg) return;
   const v = $('#video');
-  const want = settings && settings.ambientGlow !== false && !ambient.dead
+  const want = ambientEnabled() && !ambient.dead
     && playCtx && !$('#view-play').classList.contains('hidden')
     && !document.body.classList.contains('fs-mode')
     && v && v.readyState >= 2 && v.videoWidth > 0;
@@ -1732,6 +2608,7 @@ function renderSettingsPage() {
     sw.appendChild(b);
   });
   const customBtn = document.createElement('button');
+  if (IS_TV) customBtn.style.display = 'none'; /* TV 无自定义取色，色块一并藏 */
   customBtn.style.background = settings.customColor || '#888';
   customBtn.title = '自定义';
   customBtn.classList.toggle('active', settings.themeColor === 'custom');
@@ -1739,7 +2616,7 @@ function renderSettingsPage() {
   sw.appendChild(customBtn);
   $('#customColor').value = settings.customColor || '#7c6cf0';
   $('#darkChk').checked = !!settings.dark;
-  $('#ambientChk').checked = settings.ambientGlow !== false;
+  $('#ambientChk').checked = ambientEnabled();
   $('#stealthPanel').classList.toggle('hidden', IS_ANDROID || !settings.devMode);
   $('#stealthChk').checked = !IS_ANDROID && !!settings.stealthMode;
   $('#autoUpdateChk').checked = settings.autoUpdate !== false;
@@ -1756,7 +2633,15 @@ $('#customColor').addEventListener('input', e => {
   saveSettings({ themeColor: 'custom', customColor: e.target.value }).catch(() => {});
 });
 $('#darkChk').addEventListener('change', e => saveSettings({ dark: e.target.checked }).catch(() => {}));
-$('#ambientChk').addEventListener('change', e => saveSettings({ ambientGlow: e.target.checked }).catch(() => {}));
+$('#ambientChk').addEventListener('change', e => {
+  if (IS_ANDROID) {
+    try {
+      if (e.target.checked) localStorage.setItem('meowAmbientAndroid', '1');
+      else localStorage.removeItem('meowAmbientAndroid');
+    } catch (err) { /* dom storage 不可用时本次会话仍按开关走 */ }
+  }
+  saveSettings({ ambientGlow: e.target.checked }).catch(() => {});
+});
 $('#stealthChk').addEventListener('change', e => {
   saveSettings({ stealthMode: e.target.checked }).catch(() => {});
 });
