@@ -7,7 +7,7 @@
     },
     {
       "source": "gitee",
-      "url": "https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.7/MeowWatch.exe"
+      "url": "https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.7/MeowWatch-v1.0.7.exe"
     }
   ],
   "notes": "Win v1.0.7\n\n- 频道式导航：最新/电影/国产剧/美剧/韩剧/日剧/番剧/综艺，换源频道不变\n- 分类筛选：新增排序 + 类型/地区/语言/年份组合筛选（部分源可能没有相关分类会灰色）\n- 「全部」页不再被短剧刷屏，短剧在自己的标签和搜索里看\n- 点海报直接开播，详情与播放同页，集数侧边切换\n- 线路自动选最优，多线路收进「换线」，播放失败会自动换线\n- 卡面右上角评分、左上角清晰度角标\n- 修复已知bug",
