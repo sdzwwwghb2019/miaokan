@@ -56,7 +56,7 @@ let storeData = null;
 let currentDetail = null;   // {src, detail}
 let playCtx = null;         // {src, detail, line, ep}
 let tvArrowLast = null;     // TV 双击跳集：{dir, upAt} 上一次短点按的松开时刻
-let tvPress = null;         // TV 方向键当前按压：{dir, downAt, lastAt, long, second, timer}
+let tvPress = null;         // TV 方向键当前按压：{dir, downAt, lastAt, chainAt, reps, long, second, timer}
 let hls = null;
 let browseState = { src: '', t: '', channel: 'latest', channels: [], cursor: 1, hasMore: false, loaded: 0, ids: new Set(), loading: false,
   filters: { sort: 'latest', genre: '', area: '', lang: '', year: '' }, sortAvail: null,
@@ -1962,7 +1962,15 @@ function tvLongSeek(dir, heldMs) {
    次按压超过 250ms（定时器判定，不依赖 keyup/repeat 到达）
    或出现 repeat，立即转长按：取消跳集候选、持续加速快进，
    松开后也不留候选，紧跟的短按不跳集。keyup 丢失时靠
-   250ms 定时器转长按、下一记 keydown 按长按续发处理。 */
+   250ms 定时器转长按、下一记 keydown 按长按续发处理。
+   2026-12-19 Si 真机反馈长按仍概率误跳：离散连发间隔
+   130~260ms 时，每记连发都被当「keyup 丢失的第二下」重置
+   260ms 定时器，长按判定永不触发，松开时按最后一次重置
+   算短按、second 又在，连发抖动决定跳不跳。修法：按压链
+   保留最初按下时刻 chainAt，连发重置不刷新长按计时基准，
+   链龄满 250ms 立即转长按；hold 中 keyup+keydown 快速
+   反弹（间隔 <=50ms 且前段已按 >=150ms）按同一长按链续，
+   不冒充双击第二下。 */
 function tvPressLong() {
   if (!tvPress || tvPress.long) return;
   tvPress.long = true;
@@ -1976,43 +1984,57 @@ function tvArrowKey(dir, repeat) {
        离散连发，或 keyup 丢失后的第二下点按。间隔 <130ms 是
        连发节奏；已转长按的一律长按续发；只有未转长按且间隔
        够开，才可能是 keyup 丢失的第二下短点按。 */
-    if (!repeat && !tvPress.long && now - tvPress.lastAt >= 130) {
+    if (!repeat && !tvPress.long && now - tvPress.lastAt >= 130
+        && now - tvPress.chainAt < 250) {
       clearTimeout(tvPress.timer);
       const second = !!(tvArrowLast && tvArrowLast.dir === dir && now - tvArrowLast.upAt <= 450)
         || tvPress.second;
-      tvPress = { dir, downAt: now, lastAt: now, long: false, second,
-        timer: setTimeout(tvPressLong, 260) };
+      const chainAt = tvPress.chainAt; /* 链龄不刷新：定时器按链首算 */
+      tvPress = { dir, downAt: now, lastAt: now, chainAt, reps: tvPress.reps + 1,
+        long: false, second,
+        timer: setTimeout(tvPressLong, Math.max(0, chainAt + 260 - now)) };
       seekKey(dir * 5);
       return;
     }
     tvPress.lastAt = now;
     tvPressLong();
-    tvLongSeek(dir, now - tvPress.downAt);
+    tvLongSeek(dir, now - tvPress.chainAt);
     return;
   }
   if (repeat) { /* 无按压记录的连发（keyup/首下丢失）：按长按处理 */
-    tvPress = { dir, downAt: now - 300, lastAt: now, long: true, second: false, timer: null };
+    tvPress = { dir, downAt: now - 300, lastAt: now, chainAt: now - 300, reps: 1,
+      long: true, second: false, timer: null };
     tvArrowLast = null;
     tvLongSeek(dir, 300);
     return;
   }
   if (tvPress) clearTimeout(tvPress.timer);
-  const second = !!(tvArrowLast && tvArrowLast.dir === dir && now - tvArrowLast.upAt <= 450);
-  tvPress = { dir, downAt: now, lastAt: now, long: false, second,
-    timer: setTimeout(tvPressLong, 260) };
+  let second = !!(tvArrowLast && tvArrowLast.dir === dir && now - tvArrowLast.upAt <= 450);
+  let chainAt = now;
+  if (second && now - tvArrowLast.upAt <= 50
+      && tvArrowLast.upAt - tvArrowLast.downAt >= 150) {
+    /* hold 中按键反弹：前段已按够久、间隔又极短，是同一长按
+       链的抖动不是双击第二下，链龄接着前段算。 */
+    second = false;
+    chainAt = tvArrowLast.downAt;
+  }
+  tvPress = { dir, downAt: now, lastAt: now, chainAt, reps: 0, long: false, second,
+    timer: setTimeout(tvPressLong, Math.max(0, chainAt + 260 - now)) };
   seekKey(dir * 5); /* 单击立即快进，不等双击判定 */
 }
 function tvArrowKeyUp(dir) {
   if (!tvPress || tvPress.dir !== dir) return;
   const now = Date.now();
   const held = now - tvPress.downAt;
-  const wasLong = tvPress.long || held >= 250;
+  const wasLong = tvPress.long || held >= 250
+    || (tvPress.reps > 0 && now - tvPress.chainAt >= 250);
   const second = tvPress.second;
+  const chainAt = tvPress.chainAt;
   clearTimeout(tvPress.timer);
   tvPress = null;
   if (wasLong) { tvArrowLast = null; return; } /* 长按松开不留候选 */
   if (second) { tvArrowLast = null; tvJumpEpisode(dir); return; }
-  tvArrowLast = { dir, upAt: now };
+  tvArrowLast = { dir, upAt: now, downAt: chainAt };
 }
 /* 上下方向键调音量：一步 5%，按住连发连续增减；调高时顺带取消
    静音。音量没有进度条那样的常驻可视反馈，借 toast 当 OSD 报
