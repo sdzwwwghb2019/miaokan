@@ -4,8 +4,8 @@
      package differs from the Java package) and same signing key. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.meowwatch.tv"
-    android:versionCode="7"
-    android:versionName="1.0.3">
+    android:versionCode="8"
+    android:versionName="1.0.4">
 
     <uses-sdk
         android:minSdkVersion="28"
