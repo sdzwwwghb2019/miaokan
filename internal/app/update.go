@@ -32,7 +32,7 @@ import (
 
 // Version is the running build's version. Releases bump it; the check
 // compares it against the manifest with compareVersions.
-var Version = "1.0.7"
+var Version = "1.0.8"
 
 // BuildDate is the running build's release date (YYYY-MM-DD), the
 // same value the release's version.json carries in its date field.
