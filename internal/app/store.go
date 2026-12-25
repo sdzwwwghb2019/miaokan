@@ -93,9 +93,11 @@ type Config struct {
 // replaced them with the single curated built-in live source; version 3
 // swapped the default VOD set for Si's current home-tested eight;
 // version 4 removed the live-TV section entirely and strips every
-// live-type entry. OpenStore migrates older configs in version order —
-// see migrateVODSeeds and migrateStripLive.
-const currentSeedVersion = 4
+// live-type entry; version 5 replaced four default VOD sources that
+// showed red on Scott's machine (2026-12-25). OpenStore migrates older
+// configs in version order — see migrateVODSeeds, migrateStripLive and
+// migrateVODSeedsV5.
+const currentSeedVersion = 5
 
 func defaultSettings() Settings {
 	return Settings{
@@ -167,19 +169,19 @@ func migrateHomeShow(cfg *Config, doubanHot *bool) {
 	}
 }
 
-// seedVODSources are Si's current home-tested defaults — the set from
-// his own LibreTV boot.env.json, synced 2026-12-05, in his order
-// （魔都 verified end-to-end from the dev VM the same day). They ship
-// as the built-in snapshot of the default subscription so a fresh
-// install works immediately, even before the subscription file is
-// reachable.
+// seedVODSources mirrors the published default subscription (vod.json)
+// as the built-in snapshot, so a fresh install works immediately, even
+// before the subscription file is reachable. 2026-12-25: 无尽/百度云/
+// 红牛/量子 showed red on Scott's machine; replacements 光速/豪华/
+// 虎牙/U酷 are the ones that passed his domestic-network test the
+// same day （新浪/1080zyk/西瓜/ikun/极速/MG/金鹰/火狐/电影天堂 did not).
 func seedVODSources() []Source {
 	raw := []Source{
-		{Name: "无尽", URL: "http://api.wujinapi.com/api.php/provide/vod"},
+		{Name: "光速", URL: "https://api.guangsuapi.com/api.php/provide/vod/"},
 		{Name: "非凡", URL: "http://api.ffzyapi.com/api.php/provide/vod"},
-		{Name: "百度云", URL: "https://api.apibdzy.com/api.php/provide/vod/"},
-		{Name: "红牛", URL: "https://www.hongniuzy2.com/api.php/provide/vod"},
-		{Name: "cxkjg", URL: "https://ys.cxkjg.cn/api/provide/vod"},
+		{Name: "豪华", URL: "https://hhzyapi.com/api.php/provide/vod/"},
+		{Name: "虎牙", URL: "https://www.huyaapi.com/api.php/provide/vod/"},
+		{Name: "U酷", URL: "https://api.ukuapi88.com/api.php/provide/vod/"},
 		{Name: "360资源", URL: "https://360zy.com/api.php/provide/vod/"},
 		{Name: "爱奇艺采集", URL: "https://iqiyizyapi.com/api.php/provide/vod/"},
 		{Name: "魔都", URL: "https://caiji.moduapi.cc/api.php/provide/vod/"},
@@ -299,6 +301,77 @@ func migrateVODSeeds(cfg *Config) {
 		cfg.Sources = kept
 	}
 	cfg.SeedVersion = 3
+}
+
+// previousVODSeedURLs are the default VOD entries published before
+// 2026-12-25 （无尽/非凡/百度云/红牛/量子/360资源/爱奇艺采集/魔都，
+// plus the older cxkjg seed), matched during the v5 migration.
+var previousVODSeedURLs = map[string]bool{
+	NormalizeSourceURL("http://api.wujinapi.com/api.php/provide/vod"):    true,
+	NormalizeSourceURL("http://api.ffzyapi.com/api.php/provide/vod"):     true,
+	NormalizeSourceURL("https://api.apibdzy.com/api.php/provide/vod/"):   true,
+	NormalizeSourceURL("https://www.hongniuzy2.com/api.php/provide/vod"): true,
+	NormalizeSourceURL("https://cj.lziapi.com/api.php/provide/vod/"):     true,
+	NormalizeSourceURL("https://ys.cxkjg.cn/api/provide/vod"):            true,
+	NormalizeSourceURL("https://360zy.com/api.php/provide/vod/"):         true,
+	NormalizeSourceURL("https://iqiyizyapi.com/api.php/provide/vod/"):    true,
+	NormalizeSourceURL("https://caiji.moduapi.cc/api.php/provide/vod/"):  true,
+}
+
+// migrateVODSeedsV5 swaps the pre-2026-12-25 default VOD entries for
+// the current seedVODSources in place, carrying on/off state per URL;
+// newcomers follow the group. Custom sources and other subscriptions
+// are untouched, and a config with no old default entries (owner
+// removed them) gets nothing re-added.
+func migrateVODSeedsV5(cfg *Config) {
+	found := false
+	anyEnabled := false
+	insertAt := -1
+	prevEnabled := map[string]bool{}
+	kept := make([]Source, 0, len(cfg.Sources))
+	for _, src := range cfg.Sources {
+		if src.Kind == "vod" && src.SubID == "default-vod" && previousVODSeedURLs[NormalizeSourceURL(src.URL)] {
+			if !found {
+				insertAt = len(kept)
+			}
+			found = true
+			if src.Enabled {
+				anyEnabled = true
+			}
+			prevEnabled[NormalizeSourceURL(src.URL)] = src.Enabled
+			continue
+		}
+		kept = append(kept, src)
+	}
+	if found {
+		existing := map[string]bool{}
+		for _, src := range kept {
+			if src.Kind == "vod" {
+				existing[NormalizeSourceURL(src.URL)] = true
+			}
+		}
+		fresh := make([]Source, 0, 8)
+		for _, ns := range seedVODSources() {
+			n := NormalizeSourceURL(ns.URL)
+			if existing[n] {
+				continue
+			}
+			if en, ok := prevEnabled[n]; ok {
+				ns.Enabled = en
+			} else {
+				ns.Enabled = anyEnabled
+			}
+			fresh = append(fresh, ns)
+		}
+		out := make([]Source, 0, len(kept)+len(fresh))
+		out = append(out, kept[:insertAt]...)
+		out = append(out, fresh...)
+		out = append(out, kept[insertAt:]...)
+		cfg.Sources = out
+	} else {
+		cfg.Sources = kept
+	}
+	cfg.SeedVersion = 5
 }
 
 func defaultSubscriptions() []Subscription {
@@ -676,6 +749,9 @@ func prepareConfig(cfg *Config, raw []byte) bool {
 		}
 		if v < 4 {
 			migrateStripLive(cfg)
+		}
+		if v < 5 {
+			migrateVODSeedsV5(cfg)
 		}
 		cfg.SeedVersion = currentSeedVersion
 		changed = true
