@@ -187,15 +187,15 @@ func TestSeededConfigIsVODOnly(t *testing.T) {
 	}
 }
 
-// siVODNames / siVODURLs are the version-3 default VOD set: Si's
-// current home-tested eight, in his order.
-var siVODNames = []string{"无尽", "非凡", "百度云", "红牛", "cxkjg", "360资源", "爱奇艺采集", "魔都"}
+// siVODNames / siVODURLs mirror the published default subscription
+// (vod.json) after the 2026-12-25 replacement of the four red sources.
+var siVODNames = []string{"光速", "非凡", "豪华", "虎牙", "U酷", "360资源", "爱奇艺采集", "魔都"}
 var siVODURLs = []string{
-	"http://api.wujinapi.com/api.php/provide/vod",
+	"https://api.guangsuapi.com/api.php/provide/vod/",
 	"http://api.ffzyapi.com/api.php/provide/vod",
-	"https://api.apibdzy.com/api.php/provide/vod/",
-	"https://www.hongniuzy2.com/api.php/provide/vod",
-	"https://ys.cxkjg.cn/api/provide/vod",
+	"https://hhzyapi.com/api.php/provide/vod/",
+	"https://www.huyaapi.com/api.php/provide/vod/",
+	"https://api.ukuapi88.com/api.php/provide/vod/",
 	"https://360zy.com/api.php/provide/vod/",
 	"https://iqiyizyapi.com/api.php/provide/vod/",
 	"https://caiji.moduapi.cc/api.php/provide/vod/",
@@ -264,7 +264,7 @@ func TestMigrateVODSeedsReplacesLegacy(t *testing.T) {
 	}
 	old := legacyVOD(true)
 	for i := range old {
-		if old[i].Name == "红牛" {
+		if old[i].Name == "非凡" {
 			old[i].Enabled = false // user had this one switched off
 		}
 	}
@@ -279,11 +279,15 @@ func TestMigrateVODSeedsReplacesLegacy(t *testing.T) {
 	if cfg.SeedVersion != 3 {
 		t.Fatalf("seed version not bumped to 3: %d", cfg.SeedVersion)
 	}
-	// The three dropped sources are gone.
+	// Dropped sources (legacy-only and the 2026-12-25 red four) are gone.
 	for _, u := range []string{
 		"https://ikunzyapi.com/api.php/provide/vod/",
 		"https://caiji.dyttzyapi.com/api.php/provide/vod",
 		"https://suoniapi.com/api.php/provide/vod/",
+		"http://api.wujinapi.com/api.php/provide/vod",
+		"https://api.apibdzy.com/api.php/provide/vod/",
+		"https://www.hongniuzy2.com/api.php/provide/vod",
+		"https://ys.cxkjg.cn/api/provide/vod",
 	} {
 		if countVOD(cfg, u) != 0 {
 			t.Errorf("dropped default still present: %s", u)
@@ -306,16 +310,16 @@ func TestMigrateVODSeedsReplacesLegacy(t *testing.T) {
 		}
 		last = idx
 	}
-	// On/off state carried over: 红牛 was off and stays off; 魔都 is new
-	// and follows the group (mostly on → on); 无尽 stays on.
-	if s, _ := vodByURL(cfg, "https://www.hongniuzy2.com/api.php/provide/vod"); s.Enabled {
-		t.Error("红牛 should keep its disabled state across the migration")
+	// On/off state carried over: 非凡 was off and stays off; newcomers
+	// （光速/魔都） follow the group (mostly on → on).
+	if s, _ := vodByURL(cfg, "http://api.ffzyapi.com/api.php/provide/vod"); s.Enabled {
+		t.Error("非凡 should keep its disabled state across the migration")
 	}
 	if s, _ := vodByURL(cfg, "https://caiji.moduapi.cc/api.php/provide/vod/"); !s.Enabled {
 		t.Error("魔都 should start enabled when the old defaults were (mostly) on")
 	}
-	if s, _ := vodByURL(cfg, "http://api.wujinapi.com/api.php/provide/vod"); !s.Enabled {
-		t.Error("无尽 should stay enabled")
+	if s, _ := vodByURL(cfg, "https://api.guangsuapi.com/api.php/provide/vod/"); !s.Enabled {
+		t.Error("光速 should start enabled when the old defaults were (mostly) on")
 	}
 	// User data untouched: custom source, user subscription, settings.
 	if countVOD(cfg, "https://me.example.com/api.php/provide/vod/") != 1 {
@@ -374,5 +378,56 @@ func TestMigrateVODSeedsLeavesWipedInstallAlone(t *testing.T) {
 	}
 	if cfg.SeedVersion != 3 {
 		t.Error("version should still be bumped to 3")
+	}
+}
+
+func TestMigrateVODSeedsV5ReplacesRedFour(t *testing.T) {
+	cfg := &Config{SeedVersion: 4, Subscriptions: defaultSubscriptions(),
+		Settings: defaultSettings()}
+	old := []Source{
+		{Name: "无尽", URL: "http://api.wujinapi.com/api.php/provide/vod", Kind: "vod", Enabled: true, SubID: "default-vod"},
+		{Name: "非凡", URL: "http://api.ffzyapi.com/api.php/provide/vod", Kind: "vod", Enabled: false, SubID: "default-vod"},
+		{Name: "百度云", URL: "https://api.apibdzy.com/api.php/provide/vod/", Kind: "vod", Enabled: true, SubID: "default-vod"},
+		{Name: "红牛", URL: "https://www.hongniuzy2.com/api.php/provide/vod", Kind: "vod", Enabled: true, SubID: "default-vod"},
+		{Name: "量子", URL: "https://cj.lziapi.com/api.php/provide/vod/", Kind: "vod", Enabled: true, SubID: "default-vod"},
+		{Name: "360资源", URL: "https://360zy.com/api.php/provide/vod/", Kind: "vod", Enabled: true, SubID: "default-vod"},
+		{Name: "爱奇艺采集", URL: "https://iqiyizyapi.com/api.php/provide/vod/", Kind: "vod", Enabled: true, SubID: "default-vod"},
+		{Name: "魔都", URL: "https://caiji.moduapi.cc/api.php/provide/vod/", Kind: "vod", Enabled: true, SubID: "default-vod"},
+		{Name: "我的点播", URL: "https://me.example.com/api.php/provide/vod/", Kind: "vod", Enabled: true, Custom: true},
+	}
+	cfg.Sources = append(cfg.Sources, old...)
+	migrateVODSeedsV5(cfg)
+	if cfg.SeedVersion != 5 {
+		t.Fatalf("seed version = %d, want 5", cfg.SeedVersion)
+	}
+	for _, u := range siVODURLs {
+		if n := countVOD(cfg, u); n != 1 {
+			t.Errorf("new default %s count = %d, want 1", u, n)
+		}
+	}
+	for _, u := range []string{
+		"http://api.wujinapi.com/api.php/provide/vod",
+		"https://api.apibdzy.com/api.php/provide/vod/",
+		"https://www.hongniuzy2.com/api.php/provide/vod",
+		"https://cj.lziapi.com/api.php/provide/vod/",
+	} {
+		if countVOD(cfg, u) != 0 {
+			t.Errorf("replaced default still present: %s", u)
+		}
+	}
+	if s, _ := vodByURL(cfg, "http://api.ffzyapi.com/api.php/provide/vod"); s.Enabled {
+		t.Error("非凡 should keep its disabled state")
+	}
+	if s, _ := vodByURL(cfg, "https://api.guangsuapi.com/api.php/provide/vod/"); !s.Enabled {
+		t.Error("光速 should start enabled (group mostly on)")
+	}
+	if countVOD(cfg, "https://me.example.com/api.php/provide/vod/") != 1 {
+		t.Error("custom source lost")
+	}
+	// No old defaults → nothing re-added.
+	cfg2 := &Config{SeedVersion: 4}
+	migrateVODSeedsV5(cfg2)
+	if len(cfg2.Sources) != 0 {
+		t.Errorf("empty config gained %d sources", len(cfg2.Sources))
 	}
 }
