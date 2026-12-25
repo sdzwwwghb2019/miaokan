@@ -1,17 +1,1 @@
-{
-  "date": "2026-12-18",
-  "downloads": [
-    {
-      "source": "github",
-      "url": "https://github.com/sdzwwwghb2019/miaokan/releases/download/V1.0.7/MeowWatch.exe"
-    },
-    {
-      "source": "gitee",
-      "url": "https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.7/MeowWatch-v1.0.7.exe"
-    }
-  ],
-  "notes": "Win v1.0.7\n\n- 频道式导航：最新/电影/国产剧/美剧/韩剧/日剧/番剧/综艺，换源频道不变\n- 分类筛选：新增排序 + 类型/地区/语言/年份组合筛选（部分源可能没有相关分类会灰色）\n- 「全部」页不再被短剧刷屏，短剧在自己的标签和搜索里看\n- 点海报直接开播，详情与播放同页，集数侧边切换\n- 线路自动选最优，多线路收进「换线」，播放失败会自动换线\n- 卡面右上角评分、左上角清晰度角标\n- 修复已知bug",
-  "sha256": "c4cf104e1c2ba3eaa6eedda89dd0b386e3ceb4bfa81b2e78df42abd98e20e109",
-  "size": 8271872,
-  "version": "1.0.7"
-}
+{"date":"2026-12-25","downloads":[{"source":"github","url":"https://github.com/sdzwwwghb2019/miaokan/releases/download/V1.0.8/MeowWatch.exe"},{"source":"gitee","url":"https://gitee.com/sdzwwwghb2019/miaokan/releases/download/V1.0.8/MeowWatch-v1.0.8.exe"}],"notes":"默认播放源更新，换掉四个失效的源；首页豆瓣热门海报修复；修复已知bug。","sha256":"98be71079a3981d886413891dc7461ff90051eb32ff91d6d9f9c3e0170c8df24","size":8279040,"version":"1.0.8"}
