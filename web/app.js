@@ -539,13 +539,48 @@ function renderHot() {
     block.classList.remove('hidden');
   });
 }
+/* 豆瓣海报在 img1/2/3/9.doubanio.com 几台镜像上都有同一张图，
+   某台线路不通（挂梯子时常见）就只缺那几张。原址先试，失败
+   逐台换镜像重试，全失败才退片名占位，不留空框。 */
+function doubanCoverURLs(cover) {
+  const urls = [cover];
+  const m = cover.match(/^https:\/\/img\d+\.doubanio\.com\//);
+  if (m) {
+    for (const n of [1, 2, 3, 9]) {
+      const u = cover.replace(/^https:\/\/img\d+\.doubanio\.com\//,
+        `https://img${n}.doubanio.com/`);
+      if (!urls.includes(u)) urls.push(u);
+    }
+  }
+  return urls;
+}
 function makeHotCard(h) {
   const card = document.createElement('div');
   card.className = 'card';
   const poster = document.createElement('div');
   poster.className = 'poster';
   if (h.cover) {
-    poster.style.backgroundImage = `url("${proxyURLRef(h.cover, 'https://movie.douban.com/')}")`;
+    const urls = doubanCoverURLs(h.cover);
+    let i = 0;
+    const tryNext = () => {
+      if (i >= urls.length) {
+        poster.style.backgroundImage = '';
+        poster.classList.add('noimg');
+        if (!poster.querySelector('.rem')) poster.textContent = h.title || '';
+        else {
+          const t = document.createElement('span');
+          t.textContent = h.title || '';
+          poster.insertBefore(t, poster.firstChild);
+        }
+        return;
+      }
+      const proxied = proxyURLRef(urls[i++], 'https://movie.douban.com/');
+      const probe = new Image();
+      probe.onload = () => { poster.style.backgroundImage = `url("${proxied}")`; };
+      probe.onerror = tryNext;
+      probe.src = proxied;
+    };
+    tryNext();
   } else {
     poster.classList.add('noimg');
     poster.textContent = h.title || '';
