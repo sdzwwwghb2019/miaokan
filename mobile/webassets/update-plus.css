@@ -1,0 +1,15 @@
+/* 喵看 v1.1 更新增强样式（在 style.css 之后加载）。
+   更新弹窗本体沿用 style.css 的 .modal/.upd-bar 等样式，这里只补
+   安卓在线更新用到的少量细节，不重定义既有类。 */
+
+/* 下载进度文字带速度后变长，允许换行不断词 */
+#updProgText {
+  word-break: break-all;
+  line-height: 1.5;
+}
+
+/* 安卓上「立即安装 / 去开启安装权限」是主路径，按钮不被挤压 */
+.platform-android #updNow {
+  min-width: 7em;
+  white-space: nowrap;
+}

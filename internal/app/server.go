@@ -37,6 +37,13 @@ type Server struct {
 	// switches, load-more retries) reuse the scan for a minute.
 	browseMu    sync.Mutex
 	browseCache map[string]browseCacheEntry
+
+	// fetchSub pulls one subscription; a field so tests can stub the
+	// network. Defaults to cms.FetchSubscription.
+	fetchSub func(ctx context.Context, subURL, kind string) (string, []Source, error)
+	// autoRefreshMu ensures the silent startup refresh runs once
+	// even if NewServer is somehow called twice on one Server.
+	autoRefreshMu sync.Mutex
 }
 
 type browseCacheEntry struct {
@@ -45,7 +52,7 @@ type browseCacheEntry struct {
 }
 
 func NewServer(store *Store, assets fs.FS) *Server {
-	return &Server{
+	s := &Server{
 		store:  store,
 		cms:    NewCMSClient(),
 		proxy:  NewProxyHandler(),
@@ -53,6 +60,50 @@ func NewServer(store *Store, assets fs.FS) *Server {
 		assets: assets,
 		upd:    &updater{phase: "idle"},
 	}
+	s.probe.SetStore(store) // 探速延迟回写源健康记录（v1.1）
+	s.fetchSub = s.cms.FetchSubscription
+	// 启动后静默刷新默认订阅（v1.1 互通自动更新）：NewServer is the
+	// one startup path every platform shares — Windows main, Android
+	// phone and TV (mobile.go) all build the Server here — so TV,
+	// which has no source-management page, gets fresh default
+	// sources too. Throttled to once per 24h by the persisted
+	// last-success stamp; failure keeps existing sources silently.
+	go s.autoRefreshDefaultSubscription(context.Background(), time.Now())
+	return s
+}
+
+// autoRefreshDefaultSubscription silently refreshes the default
+// subscription when due (see Store.DefaultSubscriptionDue). Any
+// failure — network, parse, empty/deduped-to-zero merge — keeps the
+// existing sources and says nothing to the user; the throttle stamp
+// only moves on success (addSubscriptionCounted stamps it), so a
+// failed launch retries next launch. Returns whether it refreshed.
+func (s *Server) autoRefreshDefaultSubscription(ctx context.Context, now time.Time) bool {
+	if !s.autoRefreshMu.TryLock() {
+		return false
+	}
+	defer s.autoRefreshMu.Unlock()
+	sub, due := s.store.DefaultSubscriptionDue(now)
+	if !due {
+		return false
+	}
+	fetch := s.fetchSub
+	if fetch == nil {
+		fetch = s.cms.FetchSubscription
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	name, sources, err := fetch(ctx, sub.URL, sub.Kind)
+	if err != nil {
+		return false
+	}
+	if name != "" {
+		sub.Name = name
+	}
+	if _, err := s.store.addSubscriptionCounted(sub, sources); err != nil {
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -83,6 +134,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sources/custom/remove", s.handleRemoveCustomSource)
 	mux.HandleFunc("POST /api/sources/restore-default", s.handleRestoreDefault)
 	mux.HandleFunc("POST /api/sources/reset", s.handleResetSources)
+	mux.HandleFunc("GET /api/sources/health", s.handleSourceHealth)
 
 	mux.HandleFunc("GET /api/search", s.handleSearch)
 	mux.HandleFunc("GET /api/hot", s.handleHot)
@@ -97,6 +149,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/update/start", s.handleUpdateStart)
 	mux.HandleFunc("POST /api/update/cancel", s.handleUpdateCancel)
 	mux.HandleFunc("POST /api/update/apply", s.handleUpdateApply)
+	mux.HandleFunc("POST /api/update/android/start", s.handleAndroidUpdateStart)
+	mux.HandleFunc("POST /api/update/android/apply", s.handleAndroidUpdateApply)
+	s.RegisterQRInputRoutes(mux) // TV 扫码输入（v1.1，临时监听+一次性 token）
 	mux.HandleFunc("GET /api/favorites", s.handleGetFavorites)
 	mux.HandleFunc("POST /api/favorites/toggle", s.handleToggleFavorite)
 
@@ -238,11 +293,13 @@ func (s *Server) handleRefreshSubscriptions(w http.ResponseWriter, r *http.Reque
 			if name != "" {
 				sub.Name = name
 			}
-			if err := s.store.AddSubscription(sub, sources); err != nil {
+			if installed, err := s.store.addSubscriptionCounted(sub, sources); err != nil {
 				res.Error = err.Error()
 			} else {
 				res.OK = true
-				res.Count = len(sources)
+				// Report what was actually installed after
+				// deduplication, not what the file listed.
+				res.Count = installed
 			}
 		}
 		results = append(results, res)

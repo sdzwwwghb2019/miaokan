@@ -265,11 +265,23 @@ $('#logoHome').addEventListener('click', () => {
 // 默认订阅带来的源不露真名，界面上统一显示「默认源N」（N 按它在
 // 默认源列表里的顺序）。只换显示，存的名字、地址、开关都不动；
 // 自定义源和别的订阅带来的源照常显示原名。
+function srcIdentityKey(u) {
+  const t = String(u || '').trim();
+  try {
+    const p = new URL(t);
+    return p.host.toLowerCase() + p.pathname.replace(/\/+$/, '') + p.search;
+  } catch (e) { return t.replace(/\/+$/, ''); }
+}
 function srcDisplayName(src) {
   if (!src) return '';
-  const defaults = ((storeData && storeData.sources) || []).filter(s => s.subId === 'default-vod');
-  const i = defaults.findIndex(s => s.url === src.url);
-  return i >= 0 ? '默认源' + (i + 1) : (src.name || '');
+  if (src.defaultIndex) return '默认源' + src.defaultIndex;
+  /* 解密失败保留下来的密文名字绝不露面（后端已遮蔽，这里双保险） */
+  if (src.name && String(src.name).indexOf('mw1:') === 0) return '默认源';
+  // 历史/收藏里只有地址和旧名字：按地址身份（忽略 http/https 与
+  // 尾斜杠差异）对回默认源，重复添加的默认源也不露真名。
+  const key = srcIdentityKey(src.url);
+  const hit = ((storeData && storeData.sources) || []).find(s => s.defaultIndex && srcIdentityKey(s.url) === key);
+  return hit ? '默认源' + hit.defaultIndex : (src.name || '');
 }
 function cardQuality(item) {
   const text = ((item.vod_remarks || '') + ' ' + (item.vod_name || '')).toUpperCase();
@@ -1150,8 +1162,10 @@ function lineDisplayOrder(src, detail) {
   const idx = lines.map((_, li) => li);
   if (!probeVerdictUsable(src, detail)) return idx;
   const e = probeEntryFor(src, detail);
-  return idx.filter(li => e.states.get(li) !== false)
-    .concat(idx.filter(li => e.states.get(li) === false));
+  const alive = idx.filter(li => e.states.get(li) !== false);
+  // v1.1 选线探速：活线组内按探测延迟升序（无延迟数据保持原序，sort 稳定）
+  if (e.ms) alive.sort((a, b) => (e.ms.has(a) ? e.ms.get(a) : 1e9) - (e.ms.has(b) ? e.ms.get(b) : 1e9));
+  return alive.concat(idx.filter(li => e.states.get(li) === false));
 }
 // 探死且应当沉底变灰的线路集合（结论不可用时为空集）。
 function deadLineSet(src, detail) {
@@ -1173,31 +1187,45 @@ function firstOkLineWithEp(src, detail, epIdx, excludeIdx) {
 }
 const PROBE_TTL_MS = 5 * 60 * 1000;
 function ensureProbes(src, detail) {
-  if (!src || !detail || !(detail.lines || []).length) return;
+  if (!src || !detail || !(detail.lines || []).length) return null;
   const key = probeKeyFor(src, detail);
   // 结论只新鲜 5 分钟（v1.0.6 修「探活结果不刷新」）：过期后重新
   // 探一遍——线路会恢复、也会新坏，一次结论用一整个会话不靠谱。
   // 正在探的（done=false）不打断。
   const existing = probeCache.get(key);
-  if (existing && (!existing.done || Date.now() - existing.ts < PROBE_TTL_MS)) return;
-  const entry = { done: false, ts: Date.now(), states: new Map() };
+  if (existing && (!existing.done || Date.now() - existing.ts < PROBE_TTL_MS)) return existing;
+  const entry = { done: false, ts: Date.now(), states: new Map(), ms: new Map(), promise: null };
   probeCache.set(key, entry);
   const jobs = (detail.lines || []).map((line, li) => {
     const ep0 = line.episodes && line.episodes[0];
     if (!ep0 || !ep0.url) { entry.states.set(li, false); return Promise.resolve(); }
-    return fetch('/api/probe?url=' + encodeURIComponent(ep0.url))
+    return fetch('/api/probe?url=' + encodeURIComponent(ep0.url) + '&src=' + encodeURIComponent(src.url))
       .then(async r => {
         if (!r.ok) return false; // 探测接口都拒了的地址，播放多半也没戏
         const d = await r.json().catch(() => null);
+        if (d && typeof d.ms === 'number') entry.ms.set(li, d.ms); // v1.1 探速：活线按延迟排序
         return d ? !!d.ok : true; // 接口自己抽风时不冤枉线路
       })
       .catch(() => true) // 连探测接口都连不上，更不能怪线路
       .then(ok => entry.states.set(li, ok));
   });
-  Promise.all(jobs).then(() => {
+  entry.promise = Promise.all(jobs).then(() => {
     entry.done = true;
     onProbesDone(src, detail);
   });
+  return entry;
+}
+/* 首播选线有界等待：探完即走，最多等 timeoutMs——探测结论（活线+
+   延迟排序）真正参与第一次选线，而不是播起来了才排好。超时就按
+   已有信息选（pickAutoPlay 对未探完的结论本就保守），绝不无限等。 */
+function waitForProbes(src, detail, timeoutMs) {
+  const entry = ensureProbes(src, detail);
+  if (!entry || entry.done || !entry.promise) return Promise.resolve();
+  if (((detail && detail.lines) || []).length < 2) return Promise.resolve();
+  return Promise.race([
+    entry.promise,
+    new Promise(resolve => setTimeout(resolve, timeoutMs)),
+  ]);
 }
 // 探测落地后刷新还停在这部片子上的界面：详情页重排线路，
 // 播放页只刷新 chip 顺序与样式——正在播的线路绝不在这里动。
@@ -1228,8 +1256,11 @@ function pickAutoPlay(src, detail) {
   }
   return null;
 }
+let openDetailSeq = 0;
 async function openDetail(src, id, autoplay) {
-  detailAutoPlay = autoplay || null;
+  const mySeq = ++openDetailSeq;
+  const wantAutoPlay = autoplay || null;
+  detailAutoPlay = wantAutoPlay;
   if (currentView !== 'detail' && currentView !== 'play') playReturnView = currentView;
   /* 详情播放同页（非 TV）：点海报直接进播放页，详情信息在播放页
      下方；TV 冻结线保持原详情页流程。无播放地址时回落详情页
@@ -1246,15 +1277,33 @@ async function openDetail(src, id, autoplay) {
     showView('detail');
     $('#detailBody').innerHTML = '<div class="empty">正在拿详情…</div>';
   }
+  /* 竞态防护：等详情/探测期间用户切走（点别的片子会让 seq 过期，
+     点导航离开播放/详情页会让 currentView 变样）就整单放弃，
+     绝不把人拽回来误播。 */
+  const stillCurrent = () => mySeq === openDetailSeq &&
+    (currentView === 'play' || currentView === 'detail');
   try {
     const detail = await api('/api/detail?src=' + encodeURIComponent(src.url) + '&id=' + encodeURIComponent(id));
+    if (!stillCurrent()) return;
     currentDetail = { src, detail };
     ensureProbes(src, detail);
     let target = null;
-    if (detailAutoPlay === 'auto') target = pickAutoPlay(src, detail);
-    else if (detailAutoPlay) {
-      let { line, ep } = detailAutoPlay;
-      const wantPos = detailAutoPlay.pos;
+    if (wantAutoPlay === 'auto') {
+      /* 有续播记录的按记录走、不等探测（续播落点不受选线影响）；
+         没记录才有界等探速结论（最多 2.5 秒，探完即走），让
+         第一次就选上活着且最快的线路。 */
+      const saved = resumeMap()[resumeKey(src, String(detail.vod_id))];
+      const hasResume = saved && detail.lines[saved.line] &&
+        detail.lines[saved.line].episodes[saved.ep];
+      if (!hasResume) {
+        if (directPlay) $('#playMsg').textContent = '正在选最快的线路…';
+        await waitForProbes(src, detail, 2500);
+        if (!stillCurrent()) return;
+      }
+      target = pickAutoPlay(src, detail);
+    } else if (wantAutoPlay) {
+      let { line, ep } = wantAutoPlay;
+      const wantPos = wantAutoPlay.pos;
       /* 探测结论还在（同一会话里看过这部片子）：原定线路若已探死，
          默认播放就落到第一条活着且有同一集的线路上，别让用户对着
          死线路干等。没有缓存结论时按原样播，不自作主张。 */
@@ -1266,7 +1315,7 @@ async function openDetail(src, id, autoplay) {
         target = { line, ep, pos: wantPos };
       }
     }
-    detailAutoPlay = null;
+    if (mySeq === openDetailSeq) detailAutoPlay = null;
     if (target) {
       /* 从历史/继续观看点进来的，把上次进度直接交给 startPlay
          （pendingSeek 优先于一切落点逻辑）：startPlay 里按线路
@@ -1281,6 +1330,7 @@ async function openDetail(src, id, autoplay) {
     renderDetail();
     showView('detail');
   } catch (err) {
+    if (!stillCurrent()) return;
     detailAutoPlay = null;
     if (directPlay) {
       $('#playTitle').textContent = '';
@@ -1372,6 +1422,7 @@ function renderDetail() {
       // 没有可选项就不摆选择器，只留一个干干净净的播放按钮。
       const b = document.createElement('button');
       b.textContent = '▶ 播放';
+      b.dataset.line = li; b.dataset.ep = 0; // TV 焦点引擎精确落集
       if (isDead) b.classList.add('dead');
       b.addEventListener('click', () => startPlay(li, 0));
       grid.appendChild(b);
@@ -1379,6 +1430,7 @@ function renderDetail() {
       line.episodes.forEach((ep, ei) => {
         const b = document.createElement('button');
         b.textContent = ep.name;
+        b.dataset.line = li; b.dataset.ep = ei; // TV 焦点引擎精确落集
         if (isDead) b.classList.add('dead');
         b.addEventListener('click', () => startPlay(li, ei));
         grid.appendChild(b);
@@ -1668,6 +1720,7 @@ function renderPlaySide() {
     line.episodes.forEach((ep, ei) => {
       const b = document.createElement('button');
       b.textContent = ep.name;
+      b.dataset.line = playCtx.line; b.dataset.ep = ei; // TV 焦点引擎精确落集
       b.classList.toggle('active', ei === playCtx.ep);
       b.addEventListener('click', () => startPlay(playCtx.line, ei));
       eps.appendChild(b);
@@ -1870,7 +1923,19 @@ function syncFSUI() {
   } else {
     clearTimeout(idleTimer);
     var playLayoutEl = document.querySelector('.play-layout');
-  if (playLayoutEl) playLayoutEl.classList.remove('idle');
+    if (playLayoutEl) playLayoutEl.classList.remove('idle');
+    /* 安卓手机退全屏兜底（Scott 2026-12-30 截图：退全屏后播放页
+       像滚到视频下方、布局乱）：方向恢复/系统栏回来需要时间，
+       页面重排后把主滚动区滚回顶部，保证视频在首屏。立即一帧
+       + 旋转落定后再补一次；只限手机端，桌面/TV 不动。 */
+    if (IS_ANDROID && !IS_TV) {
+      var scrollPlayTop = function () {
+        var mainEl = document.querySelector('main');
+        if (mainEl) mainEl.scrollTop = 0;
+      };
+      if (window.requestAnimationFrame) requestAnimationFrame(scrollPlayTop);
+      setTimeout(scrollPlayTop, 400);
+    }
   }
 }
 async function setFullscreen(on) {
@@ -2234,6 +2299,16 @@ paintRange(pbVol, 100);
 syncVolIcon();
 syncPlayerBar();
 $('#fsExitBtn').addEventListener('click', () => setFullscreen(false));
+/* 安卓手机全屏左上角返回钮（Scott 2026-12-30，仿 B站）：复用
+   fs-exit 按钮与既有点击链（退全屏停播放页），只换文案为「←」；
+   显隐在 player-plus.css（暂停/唤出显示、播放 idle 隐藏）。
+   桌面/TV 文案与位置不变。 */
+if (IS_ANDROID && !IS_TV) {
+  const fsExitBtnEl = $('#fsExitBtn');
+  fsExitBtnEl.textContent = '←';
+  fsExitBtnEl.setAttribute('aria-label', '退出全屏');
+  fsExitBtnEl.title = '退出全屏';
+}
 video.addEventListener('dblclick', toggleFullscreen);
 /* 播放键（空格 + 左右方向键）在捕获阶段就由播放页接管（先于一切
    目标元素处理）：以前放在冒泡阶段，焦点停在按钮上时浏览器会抢先
@@ -2934,4 +3009,12 @@ $$('#mainNav button').forEach(b => b.addEventListener('click', () => {
   // 在线更新 (round 27)：开着自动检查就启动 3 秒后悄悄查一次，
   // 有新版才弹窗，查不到就当无事发生。
   if (!IS_ANDROID && settings.autoUpdate !== false) { updTried = true; setTimeout(() => checkUpdate(false), 3000); }
+  /* 后端启动后会静默刷新默认订阅（24 小时节流，TV 同样）：源列表
+     可能在开机后几秒被换新，这里悄悄重拉两次缓存跟上（只换数据，
+     不打断正在看的页面；首页顺手重渲继续观看的来源名）。 */
+  [6000, 25000].forEach(ms => setTimeout(() => {
+    refreshStoreCache()
+      .then(() => { if (currentView === 'home') renderHome(); })
+      .catch(() => {});
+  }, ms));
 })();

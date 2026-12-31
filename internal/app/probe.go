@@ -31,7 +31,17 @@ import (
 type ProbeHandler struct {
 	client  *http.Client
 	timeout time.Duration
+	// store, when set, receives the outcome as source health
+	// (v1.1): the frontend passes &src=<source URL> alongside the
+	// play URL being probed, so line latency lands on the source's
+	// record. Optional — without it the probe is purely advisory,
+	// exactly as before. Coordinator: in NewServer, after building
+	// the Server, call s.probe.SetStore(store).
+	store *Store
 }
+
+// SetStore wires the probe into source-health recording.
+func (p *ProbeHandler) SetStore(s *Store) { p.store = s }
 
 func NewProbeHandler() *ProbeHandler {
 	tr := &http.Transport{
@@ -105,14 +115,32 @@ func (p *ProbeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	start := time.Now()
 	ok := false
+	var ttfbMs int64 = -1
 	resp, err := p.client.Do(req)
 	if err == nil {
+		// Headers in hand ≈ time to first byte; ms below includes
+		// reading the (≤4KB) classification body. Line ordering
+		// should sort by ms — it is the number that predicts how
+		// fast playback starts — ttfbMs is there for diagnostics.
+		ttfbMs = time.Since(start).Milliseconds()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
 		ok = classifyProbe(resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
+	ms := time.Since(start).Milliseconds()
+	// Optional health write-back: &src=<source URL> attributes this
+	// line's latency to its source's record (health.go). Latency
+	// only, and only on success: a dead play line says nothing about
+	// the source's CMS API, so probe outcomes must not move the
+	// success/failure counts that real API traffic maintains.
+	if p.store != nil && ok {
+		if srcURL := r.URL.Query().Get("src"); srcURL != "" {
+			p.store.MarkLatency(srcURL, ms)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": ok,
-		"ms": time.Since(start).Milliseconds(),
+		"ok":     ok,
+		"ms":     ms,
+		"ttfbMs": ttfbMs,
 	})
 }

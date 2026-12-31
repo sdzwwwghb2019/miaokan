@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>喵看扫码输入</title>
+<!-- 手机扫码打开的输入页（v1.1 队列第 10 项）。独立页面，不依赖
+     app.js；由扫码临时监听服务（internal/app/qrinput.go），只在
+     TV 配对浮层打开期间存在。token 在 URL 的 ?t= 里，JS 抄进
+     表单隐藏域，提交 POST /submit 一次性消费。 -->
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 20px;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #14161c; color: #f2f3f7;
+  }
+  .wrap { max-width: 480px; margin: 0 auto; }
+  .logo { font-size: 28px; font-weight: 800; margin-bottom: 6px; }
+  .logo span { color: #7c6cf0; }
+  .hint { color: #9aa0b0; line-height: 1.6; margin: 0 0 22px; font-size: 15px; }
+  label { display: block; font-size: 15px; color: #c8ccd8; margin-bottom: 8px; }
+  input[type="text"] {
+    width: 100%; padding: 16px; font-size: 20px;
+    border: 2px solid #343845; border-radius: 14px;
+    background: #1e212b; color: #f2f3f7; outline: none;
+  }
+  input[type="text"]:focus { border-color: #7c6cf0; }
+  button {
+    width: 100%; padding: 16px; margin-top: 16px;
+    font-size: 19px; font-weight: 700;
+    border: none; border-radius: 14px;
+    background: #7c6cf0; color: #fff; cursor: pointer;
+  }
+  button:active { opacity: .85; }
+  .foot { margin-top: 22px; font-size: 13px; color: #6b7182; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">喵<span>看</span></div>
+  <p class="hint">想看点啥？输个片名发到电视上搜。</p>
+  <form method="post" action="/submit" id="qrForm">
+    <input type="hidden" name="t" id="tokenField">
+    <label for="textField">片名</label>
+    <input type="text" name="text" id="textField" maxlength="100"
+           placeholder="比如：庆余年" autocomplete="off"
+           autocapitalize="off" enterkeyhint="go" autofocus>
+    <button type="submit">发到电视上搜</button>
+  </form>
+  <p class="foot">这个页面只在电视扫码期间有效，提交一次就失效；内容只在你家局域网里传，不上云。</p>
+</div>
+<script>
+  (function () {
+    var token = '';
+    try {
+      token = new URLSearchParams(window.location.search).get('t') || '';
+    } catch (e) {
+      var m = window.location.search.match(/[?&]t=([^&]+)/);
+      token = m ? decodeURIComponent(m[1]) : '';
+    }
+    document.getElementById('tokenField').value = token;
+    var input = document.getElementById('textField');
+    document.getElementById('qrForm').addEventListener('submit', function (ev) {
+      if (!input.value.replace(/^\s+|\s+$/g, '')) {
+        ev.preventDefault();
+        input.focus();
+      }
+    });
+  })();
+</script>
+</body>
+</html>

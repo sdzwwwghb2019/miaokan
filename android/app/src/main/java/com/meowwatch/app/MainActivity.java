@@ -3,9 +3,17 @@ package com.meowwatch.app;
 import android.app.Activity;
 import android.app.UiModeManager;
 import android.app.PictureInPictureParams;
+import android.content.ContentProvider;
+import android.content.ContentValues;
 import android.content.pm.ActivityInfo;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.database.MatrixCursor;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
@@ -156,6 +164,207 @@ public class MainActivity extends Activity {
                     && getPackageManager().hasSystemFeature(
                             PackageManager.FEATURE_PICTURE_IN_PICTURE);
         }
+
+        // --- online update (v1.1, phone only; TV stays U-disk) ---
+        // The page compares version.json's android.versionCode
+        // against appVersionCode(), downloads the APK through the
+        // Go backend, then calls installUpdate(). Every entry point
+        // refuses on TV.
+
+        @JavascriptInterface
+        public String appVersionName() {
+            try {
+                PackageInfo info = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0);
+                return info.versionName == null ? "" : info.versionName;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public int appVersionCode() {
+            try {
+                PackageInfo info = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0);
+                long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ? info.getLongVersionCode() : info.versionCode;
+                return (int) code;
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        /** Whether the system will let us hand an APK to the
+         *  installer (the per-app "install unknown apps" switch). */
+        @JavascriptInterface
+        public boolean canInstallPackages() {
+            if (isTv) return false;
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+            return getPackageManager().canRequestPackageInstalls();
+        }
+
+        /** Opens the system settings page for that switch. The user
+         *  flips it and comes back; the page re-checks on the next
+         *  installUpdate() tap — we never loop them ourselves. */
+        @JavascriptInterface
+        public void openInstallPermissionSettings() {
+            if (isTv) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                } catch (Exception ignored) {
+                    // Some OEM ROMs hide the page; the page's toast
+                    // already tells the user where to look manually.
+                }
+            });
+        }
+
+        /**
+         * Hands the backend-downloaded APK to the system installer
+         * for a signature-checked overlay install. Result returns
+         * through window.meowUpdateResult(ok, message):
+         * "need-permission" when the unknown-sources switch is off
+         * (page guides the user), "installing" once the installer
+         * is on screen (the system owns the rest — including
+         * refusing a signature mismatch, which is exactly the
+         * protection we want).
+         */
+        @JavascriptInterface
+        public void installUpdate() {
+            if (isTv) {
+                updateResult(false, "电视版请用 U 盘更新");
+                return;
+            }
+            new Thread(() -> {
+                try {
+                    if (backendUrl == null) {
+                        updateResult(false, "后端还没准备好，再试一次吧");
+                        return;
+                    }
+                    String resp = httpPost(backendUrl
+                            + "/api/update/android/apply", new byte[0]);
+                    if (!resp.contains("\"ok\"")) {
+                        updateResult(false, extractError(resp));
+                        return;
+                    }
+                    java.io.File apk = new java.io.File(
+                            new java.io.File(getFilesDir(), "update"),
+                            UPDATE_APK_NAME);
+                    if (!apk.isFile() || apk.length() == 0) {
+                        updateResult(false, "更新包不见了，请重新下载");
+                        return;
+                    }
+                    if (!canInstallPackages()) {
+                        updateResult(false, "need-permission");
+                        return;
+                    }
+                    Uri uri = new Uri.Builder()
+                            .scheme("content")
+                            .authority(getPackageName() + ".updateprovider")
+                            .appendPath(UPDATE_APK_NAME)
+                            .build();
+                    Intent intent = new Intent(Intent.ACTION_VIEW);
+                    intent.setDataAndType(uri,
+                            "application/vnd.android.package-archive");
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    runOnUiThread(() -> {
+                        try {
+                            startActivity(intent);
+                            updateResult(true, "installing");
+                        } catch (Exception e) {
+                            updateResult(false, "打不开系统安装器");
+                        }
+                    });
+                } catch (Exception e) {
+                    updateResult(false, "安装没启动起来，再试一次吧");
+                }
+            }, "meowwatch-update").start();
+        }
+    }
+
+    /** Must match androidAPKName in internal/app/update.go. */
+    static final String UPDATE_APK_NAME = "MeowWatch-update.apk";
+
+    private void updateResult(boolean ok, String message) {
+        String js = "window.meowUpdateResult && window.meowUpdateResult("
+                + ok + "," + org.json.JSONObject.quote(message) + ")";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
+    }
+
+    /**
+     * Serves exactly one file — the staged update APK — to the
+     * system installer. Hand-written instead of androidx
+     * FileProvider (this shell has no androidx). Declared only in
+     * the phone manifest; the TV manifest has no provider and no
+     * REQUEST_INSTALL_PACKAGES permission. Any other path, and any
+     * write attempt, is refused: this is not a general file server.
+     */
+    public static class UpdateProvider extends ContentProvider {
+        private java.io.File apkFile() {
+            return new java.io.File(
+                    new java.io.File(getContext().getFilesDir(), "update"),
+                    UPDATE_APK_NAME);
+        }
+
+        private boolean isApkUri(Uri uri) {
+            java.util.List<String> seg = uri.getPathSegments();
+            return seg.size() == 1 && UPDATE_APK_NAME.equals(seg.get(0));
+        }
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Override
+        public ParcelFileDescriptor openFile(Uri uri, String mode)
+                throws java.io.FileNotFoundException {
+            if (!isApkUri(uri) || !"r".equals(mode)) {
+                throw new java.io.FileNotFoundException("not available");
+            }
+            return ParcelFileDescriptor.open(apkFile(),
+                    ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+
+        @Override
+        public String getType(Uri uri) {
+            return isApkUri(uri)
+                    ? "application/vnd.android.package-archive" : null;
+        }
+
+        @Override
+        public Cursor query(Uri uri, String[] projection, String sel,
+                            String[] selArgs, String sort) {
+            if (!isApkUri(uri)) return null;
+            MatrixCursor cursor = new MatrixCursor(new String[]{
+                    OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
+            java.io.File f = apkFile();
+            cursor.addRow(new Object[]{UPDATE_APK_NAME, f.length()});
+            return cursor;
+        }
+
+        @Override
+        public Uri insert(Uri uri, ContentValues values) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int update(Uri uri, ContentValues values, String sel,
+                          String[] selArgs) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int delete(Uri uri, String sel, String[] selArgs) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     @Override
@@ -190,6 +399,20 @@ public class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
 
         webView.setNestedScrollingEnabled(true);
+        // Phone: no WebView long-press menu. Long-pressing the video
+        // then sliding is the swipe-seek gesture; the native long
+        // click would pop a context menu and cancel the touch
+        // sequence. TV keeps defaults (remote has no long press).
+        if (!isTv) {
+            webView.setLongClickable(false);
+            // Phone: no system default focus highlight overlay.
+            // Tapping play/pause flashed a pale overlay over the
+            // whole video (Scott 2026-12-30 recording); the page
+            // already kills tap-highlight/selection in CSS, this
+            // closes the native focus-highlight path too. TV keeps
+            // defaults (remote focus needs its highlight).
+            webView.setDefaultFocusHighlightEnabled(false);
+        }
         webView.setWebViewClient(new WebViewClient() {
             /**
              * Only the loopback app origin may load in this WebView

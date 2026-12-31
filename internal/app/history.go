@@ -27,8 +27,13 @@ import (
 // back and forth never loses entries.
 
 type HistoryEntry struct {
+	// SourceURL/Source are plaintext in memory and on the local API;
+	// history.json stores both as mw1: ciphertext (see
+	// saveHistoryLocked / loadHistoryFile), exactly like config.json.
+	// Source holds the DISPLAY name for default sources （默认源N),
+	// never the real name (normalizeStoredSourceRef).
 	SourceURL string `json:"sourceUrl"`
-	Source    string `json:"source"` // source display name as stored (frontend maps 默认源N)
+	Source    string `json:"source"`
 	VodID     string `json:"vodId"`
 	Name      string `json:"name"`
 	Pic       string `json:"pic"`
@@ -59,23 +64,71 @@ func (s *Store) initHistory() {
 			}
 		}
 	}
-	s.hist = loadHistoryFile(filepath.Join(s.histDir, historyFileName))
+	entries, needsResave := loadHistoryFile(filepath.Join(s.histDir, historyFileName), s.cfg.Sources)
+	s.hist = entries
+	if needsResave {
+		// Old plaintext history.json (or entries still carrying a
+		// default source's real name): rewrite it encrypted right
+		// away instead of waiting for the next play to migrate.
+		// Best effort — a failed rewrite retries next launch, the
+		// in-memory entries are already correct.
+		_ = s.saveHistoryLocked()
+	}
 }
 
-func loadHistoryFile(path string) []HistoryEntry {
+// loadHistoryFile reads history.json, decrypting sourceUrl/source.
+// It reports needsResave when the file held plaintext (pre-encryption
+// format) or a default source's real name, so the caller can
+// proactively rewrite it. Ciphertext that fails to decrypt is kept
+// byte-for-byte in memory — saveHistoryLocked passes it through
+// untouched — and display layers mask it (HistoryEntries).
+func loadHistoryFile(path string, cfgSources []Source) ([]HistoryEntry, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return []HistoryEntry{}
+		return []HistoryEntry{}, false
 	}
 	out := decodeListTolerant[HistoryEntry](data)
 	if out == nil {
-		return []HistoryEntry{}
+		return []HistoryEntry{}, false
 	}
-	return out
+	needsResave := false
+	for i := range out {
+		for _, field := range []*string{&out[i].SourceURL, &out[i].Source} {
+			v := *field
+			if v == "" {
+				continue
+			}
+			if !isEncryptedSourceAddr(v) {
+				needsResave = true
+				continue
+			}
+			if plain, err := decryptSourceAddr(v); err == nil {
+				*field = plain
+			}
+		}
+		// Entries recorded before display-name storage may carry a
+		// default source's real name; normalize (and resave) those
+		// too. Undecryptable ciphertext is left alone.
+		if !isEncryptedSourceAddr(out[i].Source) {
+			if disp := displaySourceName(out[i].SourceURL, out[i].Source, cfgSources); disp != out[i].Source {
+				out[i].Source = disp
+				needsResave = true
+			}
+		}
+	}
+	return out, needsResave
 }
 
 func (s *Store) saveHistoryLocked() error {
-	data, err := json.MarshalIndent(s.hist, "", "  ")
+	// Disk form: sourceUrl + source encrypted, like config.json.
+	// encryptSourceAddr passes existing mw1: through, so an entry
+	// whose ciphertext failed to decrypt survives byte-for-byte.
+	disk := cloneSlice(s.hist)
+	for i := range disk {
+		disk[i].SourceURL = encryptSourceAddr(disk[i].SourceURL)
+		disk[i].Source = encryptSourceAddr(disk[i].Source)
+	}
+	data, err := json.MarshalIndent(disk, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -89,11 +142,23 @@ func (s *Store) saveHistoryLocked() error {
 	return os.Rename(tmp, filepath.Join(s.histDir, historyFileName))
 }
 
-// HistoryEntries returns a copy of the history, newest first.
+// HistoryEntries returns a copy of the history, newest first. The
+// copy's Source is display-resolved: default sources show as
+// 默认源N even if the source was deleted or changed address since
+// recording, and undecryptable mw1: ciphertext is masked. Internal
+// entries (and therefore the resume key sourceUrl|vodId) are
+// untouched.
 func (s *Store) HistoryEntries() []HistoryEntry {
+	s.mu.Lock()
+	sources := cloneSlice(s.cfg.Sources)
+	s.mu.Unlock()
 	s.histMu.Lock()
 	defer s.histMu.Unlock()
-	return cloneSlice(s.hist)
+	out := cloneSlice(s.hist)
+	for i := range out {
+		out[i].Source = displaySourceName(out[i].SourceURL, out[i].Source, sources)
+	}
+	return out
 }
 
 // HistoryDir reports the folder history is currently stored in and
@@ -110,8 +175,11 @@ func (s *Store) RecordHistory(e HistoryEntry) ([]HistoryEntry, error) {
 	if e.SourceURL == "" || e.VodID == "" {
 		return nil, errors.New("历史记录不完整")
 	}
+	s.mu.Lock()
+	sources := cloneSlice(s.cfg.Sources)
+	s.mu.Unlock()
+	e.SourceURL, e.Source = normalizeStoredSourceRef(e.SourceURL, e.Source, sources)
 	s.histMu.Lock()
-	defer s.histMu.Unlock()
 	key := historyKey(e)
 	out := make([]HistoryEntry, 0, len(s.hist)+1)
 	out = append(out, e)
@@ -125,17 +193,24 @@ func (s *Store) RecordHistory(e HistoryEntry) ([]HistoryEntry, error) {
 	}
 	s.hist = out
 	if err := s.saveHistoryLocked(); err != nil {
+		s.histMu.Unlock()
 		return nil, err
 	}
-	return cloneSlice(s.hist), nil
+	s.histMu.Unlock()
+	return s.HistoryEntries(), nil
 }
 
 // ImportHistory merges entries in (the localStorage migration): an
 // imported entry is kept only when no entry for the same video exists
 // or the imported one is newer.
 func (s *Store) ImportHistory(entries []HistoryEntry) ([]HistoryEntry, error) {
+	s.mu.Lock()
+	sources := cloneSlice(s.cfg.Sources)
+	s.mu.Unlock()
+	for i := range entries {
+		entries[i].SourceURL, entries[i].Source = normalizeStoredSourceRef(entries[i].SourceURL, entries[i].Source, sources)
+	}
 	s.histMu.Lock()
-	defer s.histMu.Unlock()
 	byKey := map[string]HistoryEntry{}
 	for _, e := range s.hist {
 		byKey[historyKey(e)] = e
@@ -152,9 +227,11 @@ func (s *Store) ImportHistory(entries []HistoryEntry) ([]HistoryEntry, error) {
 	merged := mergeHistoryMaps(byKey)
 	s.hist = merged
 	if err := s.saveHistoryLocked(); err != nil {
+		s.histMu.Unlock()
 		return nil, err
 	}
-	return cloneSlice(s.hist), nil
+	s.histMu.Unlock()
+	return s.HistoryEntries(), nil
 }
 
 // mergeHistoryMaps flattens a key→entry map into the canonical
@@ -181,8 +258,10 @@ func sortHistory(es []HistoryEntry) {
 
 // RemoveHistory deletes one entry.
 func (s *Store) RemoveHistory(sourceURL, vodID string) ([]HistoryEntry, error) {
+	if plain, err := decryptSourceAddr(sourceURL); err == nil {
+		sourceURL = plain
+	}
 	s.histMu.Lock()
-	defer s.histMu.Unlock()
 	key := sourceURL + "|" + vodID
 	out := make([]HistoryEntry, 0, len(s.hist))
 	for _, e := range s.hist {
@@ -192,9 +271,11 @@ func (s *Store) RemoveHistory(sourceURL, vodID string) ([]HistoryEntry, error) {
 	}
 	s.hist = out
 	if err := s.saveHistoryLocked(); err != nil {
+		s.histMu.Unlock()
 		return nil, err
 	}
-	return cloneSlice(s.hist), nil
+	s.histMu.Unlock()
+	return s.HistoryEntries(), nil
 }
 
 // ClearHistory empties the history.
@@ -239,7 +320,8 @@ func (s *Store) SetHistoryDir(dir string) (string, []HistoryEntry, error) {
 	s.histMu.Lock()
 	oldDir := s.histDir
 	byKey := map[string]HistoryEntry{}
-	for _, e := range loadHistoryFile(filepath.Join(target, historyFileName)) {
+	targetEntries, _ := loadHistoryFile(filepath.Join(target, historyFileName), s.cfg.Sources)
+	for _, e := range targetEntries {
 		byKey[historyKey(e)] = e
 	}
 	for _, e := range s.hist {

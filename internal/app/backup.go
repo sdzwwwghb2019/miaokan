@@ -58,7 +58,7 @@ func BackupFileName(at time.Time) string {
 // and the backup-info card. Returns the zip bytes and the suggested
 // file name.
 func (s *Store) ExportBackup() ([]byte, string, error) {
-	snap := s.Snapshot()
+	snap := s.EncryptedSnapshot() // 备份里源地址也加密（v1.1）
 	cfgRaw, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
 		return nil, "", errors.New("备份打包失败啦，再试一次吧")

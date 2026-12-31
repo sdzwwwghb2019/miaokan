@@ -212,7 +212,9 @@ func TestImportBareJSONAndPreImportBackup(t *testing.T) {
 	}
 	foundOld := false
 	for _, s := range parkedCfg.Sources {
-		if s.Name == "旧源X" {
+		// Source names are mw1:-encrypted on disk; decrypt to compare.
+		name, _ := decryptSourceAddr(s.Name)
+		if name == "旧源X" {
 			foundOld = true
 		}
 	}

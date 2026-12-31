@@ -855,11 +855,13 @@ html.care-heavy .toast { font-size: 17px; padding: 13px 24px; }
 /* Android 壳通过 ?platform=android 明确标记平台（不用宽度猜）：
    手机版不提供摸鱼模式，设置面板永不出现；桌面窄窗口不受影响。 */
 body.platform-android #stealthPanel { display: none !important; }
-/* 安卓端没有对应宿主能力：软件更新面板、官方网站按钮是死入口
-   （test7 审计），直接隐藏，桌面不变。配置备份 test8 起走系统
-   文件选择器（SAF），面板在安卓放行。 */
-body.platform-android #updatePanel,
+/* 官方网站按钮在安卓壳里是死入口，直接隐藏，桌面不变。配置备份
+   test8 起走系统文件选择器（SAF），面板在安卓放行。软件更新面板：
+   v1.1 起安卓手机版开通在线更新，面板放行（检查更新按钮+自动检查
+   开关）；TV 仍 U 盘更新，面板隐藏。TV 同时带 platform-android 类，
+   所以更新面板只按 platform-tv 藏，不按 platform-android 藏。 */
 body.platform-android #officialSiteBtn { display: none !important; }
+body.platform-tv #updatePanel { display: none !important; }
 
 /* ---------- test4: player/layout redesign (DESIGN.md) ----------
    借 B站/YouTube/优酷移动端结构：播放页视频全宽吸顶、标题与控制
@@ -1131,8 +1133,9 @@ body.platform-android #historyDirPanel { display: none !important; }
 
 /* ---------- TV1: TV mode, truly fluid across screens ----------
    The shell marks the TV package with ?platform=tv (app.js adds
-   .platform-tv; .platform-android stays on too, so stealth/update
-   hiding keeps working). Nothing here is keyed to one resolution:
+   .platform-tv; .platform-android stays on too, so stealth hiding
+   keeps working; the update panel is hidden by a platform-tv rule
+   above since TV updates by USB). Nothing here is keyed to one resolution:
    --tv-u is 1% of the smaller of viewport width and 16:9 height,
    and every TV size is a clamp() around a multiple of it, so
    960x540 / 1280x720 / 1920x1080 / 3840x2160 CSS viewports all
@@ -1219,6 +1222,27 @@ body.platform-tv .ep-list button {
   min-height: clamp(38px, calc(var(--tv-u) * 3.5), 80px);
 }
 body.platform-tv .ep-grid button { min-width: clamp(64px, calc(var(--tv-u) * 6.2), 140px); }
+/* TV 关怀模式：关怀档的 .chips/.ep-grid/.ep-list 固定 px 字号
+   （15/16/18px）特异性高于 platform-tv 的 .96em，大屏上反而把
+   选集/chips 字压小。这里按比例覆盖回 .96em，跟随 care 档的
+   body 字号缩放；搜索框同理显式钉住。 */
+html.care-light body.platform-tv .chips button,
+html.care-light body.platform-tv .ep-grid button,
+html.care-light body.platform-tv .ep-list button,
+html.care-medium body.platform-tv .chips button,
+html.care-medium body.platform-tv .ep-grid button,
+html.care-medium body.platform-tv .ep-list button,
+html.care-heavy body.platform-tv .chips button,
+html.care-heavy body.platform-tv .ep-grid button,
+html.care-heavy body.platform-tv .ep-list button,
+html.care-light body.platform-tv #searchForm input,
+html.care-light body.platform-tv #searchForm button,
+html.care-medium body.platform-tv #searchForm input,
+html.care-medium body.platform-tv #searchForm button,
+html.care-heavy body.platform-tv #searchForm input,
+html.care-heavy body.platform-tv #searchForm button {
+  font-size: .96em;
+}
 body.platform-tv .pb-btn {
   width: clamp(36px, calc(var(--tv-u) * 3.2), 72px);
   height: clamp(36px, calc(var(--tv-u) * 3.2), 72px);
@@ -1302,6 +1326,15 @@ body.no-flex-gap .btn-row > *,
 body.no-flex-gap .inline-form > *,
 body.no-flex-gap .pager > *,
 body.no-flex-gap .settings-actions > * { margin-right: var(--s2); }
+/* #titlebar gap 是 var(--s3)：只给搜索表单补右边距（spacer 是
+   flex:1，再补会白白吃掉一截）；.chk 是 flex 时 gap 8px，
+   给勾选框补右边距复刻。 */
+body.no-flex-gap #titlebar > #searchForm { margin-right: var(--s3); }
+body.no-flex-gap .chk > input { margin-right: 8px; }
+@media (max-width: 720px) {
+  /* 窄屏 #titlebar gap:0，兜底边距一并收回 */
+  body.no-flex-gap #titlebar > #searchForm { margin-right: 0; }
+}
 body.no-flex-gap .chips > *,
 body.no-flex-gap .status-strip > * { margin: 0 6px 6px 0; }
 body.no-flex-gap .ep-grid > * { margin: 0 var(--s2) var(--s2) 0; }

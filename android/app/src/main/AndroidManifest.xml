@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.meowwatch.app"
-    android:versionCode="14"
-    android:versionName="1.0.1">
+    android:versionCode="15"
+    android:versionName="1.0.2">
 
     <uses-sdk
         android:minSdkVersion="28"
@@ -10,6 +10,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 在线更新 (v1.1)：把下载好的 APK 交给系统安装器覆盖安装。
+         仅手机版声明；TV manifest 不动，TV 仍 U 盘更新。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:label="@string/app_name"
@@ -32,5 +35,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 只供系统安装器读取暂存的更新 APK（见 MainActivity.UpdateProvider）。
+             exported=false + 临时 URI 授权，外部应用拿不到。 -->
+        <provider
+            android:name=".MainActivity$UpdateProvider"
+            android:authorities="com.meowwatch.app.updateprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

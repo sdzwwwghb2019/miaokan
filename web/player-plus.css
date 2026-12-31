@@ -1,0 +1,174 @@
+/* player-plus.css —— 喵看 v1.1 播放层增补（在 style.css 之后加载）
+ *
+ * 修全屏播放进度条不自动隐藏（2026-12-28 Scott 反馈，Win/安卓/TV）：
+ * style.css 里 .video-wrap:hover .player-bar（特异性 0,3,0）排在
+ * .play-layout.idle .player-bar（0,2,0）之后，全屏时鼠标/指针常驻
+ * 画面上，hover 把 idle 隐藏顶回来，控制条永不消失。TV 此前已用
+ * body.platform-tv 高特异性规则修过；这里把同样的压制推广到所有
+ * 平台的 fs-mode。窗口模式保持原行为（悬停画面显示控制条）。
+ * 暂停常显保留：.paused 规则特异性更高，压过 idle 隐藏。
+ * 触摸唤出与拖动不隐藏在 player-plus.js。
+ */
+
+body.fs-mode .play-layout.idle .player-bar,
+body.fs-mode .play-layout.idle .video-wrap:hover .player-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 暂停时常显（JS 侧 pause 也会摘 idle，这里兜底） */
+body.fs-mode .play-layout.idle .video-wrap.paused .player-bar,
+body.fs-mode .play-layout.idle .video-wrap.paused:hover .player-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 退出全屏按钮同样不被 hover 顶回 */
+body.fs-mode .play-layout.idle .fs-exit,
+body.fs-mode .play-layout.idle .video-wrap:hover .fs-exit {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* idle 时指针一并隐藏，hover 状态下也不例外 */
+body.fs-mode .play-layout.idle .video-wrap,
+body.fs-mode .play-layout.idle .video-wrap:hover,
+body.fs-mode .play-layout.idle .video-wrap video,
+body.fs-mode .play-layout.idle .video-wrap:hover video {
+  cursor: none;
+}
+
+/* 安卓手机全屏：系统返回先退全屏停在播放页、再按一次回上一页；
+   控制条全屏切换按钮藏掉。浮动 fs-exit 在手机端改作左上角
+   「←」返回钮（app.js 换文案，见下方样式）：暂停/控制条唤出时
+   显示，播放中 idle 时随控制条一起隐藏，不常驻挡画面
+   （Scott 2026-12-30 要求，仿 B站）。桌面保留「退出全屏」
+   文字钮，TV 不变（platform-tv 同时带 platform-android，
+   必须排除）。 */
+body.platform-android:not(.platform-tv).fs-mode #pbFs {
+  display: none !important;
+}
+body.platform-android:not(.platform-tv).fs-mode .fs-exit {
+  display: block;
+  top: 14px; left: 14px; right: auto;
+  width: 44px; height: 44px; padding: 0;
+  border-radius: 50%;
+  font-size: 20px; line-height: 44px; text-align: center;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* 暂停时左上角返回钮常显（与控制条暂停常显同口径），
+   压过上方 idle 隐藏规则 */
+body.platform-android:not(.platform-tv).fs-mode .play-layout.idle .video-wrap.paused .fs-exit {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 安卓手机全屏横滑快进时间提示：中央大字，无预览图 */
+.swipe-seek-hud {
+  position: absolute; top: 50%; left: 50%; z-index: 6;
+  transform: translate(-50%, -50%);
+  background: rgba(18, 18, 26, .72); color: #fff;
+  font-size: 28px; font-weight: 600; letter-spacing: .02em;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  border-radius: 16px; padding: 14px 28px;
+  opacity: 0; pointer-events: none;
+  transition: opacity .15s ease;
+}
+.swipe-seek-hud.on { opacity: 1; }
+
+/* 安卓手机全屏长按画面再横滑快进：关掉长按 callout/选择，
+   横滑事件交给 JS（竖滑仍走系统）。只作用 video 本身，
+   控制条与进度条拖动不受影响。 */
+body.platform-android:not(.platform-tv).fs-mode .video-wrap video {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  touch-action: pan-y;
+}
+
+/* 安卓手机点按闪遮罩（Scott 2026-12-30 录屏+补充：点画面暂停、
+   点控制条播放键都会整屏罩一层淡蓝白闪约 0.33s）。test11 只给
+   .video-wrap/video/.player-bar button 关 tap-highlight 仍闪，
+   说明高亮不只落在被点元素上（共同上层/按钮内 svg/进度条
+   input 都可能成为目标）。手机端全元素关 tap highlight
+   （rgba(0,0,0,0) 写法兼容个别 WebView 不认 transparent），
+   播放区再关长按选择/callout 与 :active 滤镜、焦点描边。
+   TV 遥控焦点框与桌面键盘 :focus-visible 不受影响。 */
+body.platform-android:not(.platform-tv),
+body.platform-android:not(.platform-tv) * {
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+}
+body.platform-android:not(.platform-tv) .video-wrap,
+body.platform-android:not(.platform-tv) .video-wrap *,
+body.platform-android:not(.platform-tv) .player-bar,
+body.platform-android:not(.platform-tv) .player-bar * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+body.platform-android:not(.platform-tv) .player-bar button:active {
+  filter: none;
+}
+body.platform-android:not(.platform-tv) .video-wrap video:focus,
+body.platform-android:not(.platform-tv) .video-wrap video:focus-visible,
+body.platform-android:not(.platform-tv) .player-bar button:focus,
+body.platform-android:not(.platform-tv) .player-bar button:focus-visible,
+body.platform-android:not(.platform-tv) .player-bar input:focus,
+body.platform-android:not(.platform-tv) .player-bar input:focus-visible,
+body.platform-android:not(.platform-tv) .fs-exit:focus,
+body.platform-android:not(.platform-tv) .fs-exit:focus-visible {
+  outline: none;
+}
+
+/* 安卓手机全屏整屏闪（Scott 2026-12-30 录屏逐帧：暂停点按时整个
+   画面被淡蓝白半透明罩盖住约 0.33s、顶部一条蓝边，不是只有边框）。
+   test11 的 tap-highlight transparent 已确认打进 APK 且作用在
+   .video-wrap/video/按钮上仍闪，触摸目标只能是 video 本体——
+   WebView 对 video 表面层的高亮不吃这条 CSS。修法：手机全屏时
+   在 video 之上、控制条（z4）之下垫一层透明触摸层接管点按与
+   横滑手势（player-plus.js 手势本就挂在 .video-wrap 上冒泡处理，
+   短点按/唤出/横滑/长按判定不变），触摸不再落到 video 表面；
+   普通 div 的 tap-highlight transparent 是生效的。非全屏、桌面、
+   TV 一律 display:none，零影响。 */
+.touch-shield { display: none; }
+body.platform-android:not(.platform-tv).fs-mode .touch-shield {
+  display: block;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 3;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  touch-action: pan-y;
+  outline: none;
+}
+body.platform-android:not(.platform-tv).fs-mode .play-layout.idle .touch-shield {
+  cursor: none;
+}
+/* 长按选择罩色兜底：手机端播放区内不画 ::selection（accent-soft），
+   免得长按画面时选区背景整屏罩一层色。只限播放区，页面其他
+   文本选择不受影响；TV/桌面不挂此规则。 */
+body.platform-android:not(.platform-tv) .video-wrap ::selection {
+  background: transparent;
+}
+
+/* 安卓手机横屏播放页布局乱（Scott 2026-12-30 截图：全屏返回后
+   视频不见、标题被悬浮返回钮盖住，只剩倍速行+详情+选集）。
+   根因：矮高横屏断点里 .video-stage 是 flex:1 + min-height:0，
+   同页详情信息（#playDetailInfo，后加）高度远超剩余空间，
+   把视频区挤成 0 高，返回胶囊便压到标题上。横屏本来就是
+   「视频+标题+控制+选集」一屏布局，详情信息在横屏藏掉
+   （竖屏照常显示），视频区恢复 flex 剩余高度。只限手机端
+   同断点，桌面窄窗口与 TV 不动。退全屏滚回顶部在 app.js
+   syncFSUI 兜底。 */
+@media (min-width: 721px) and (max-width: 1024px) and (max-height: 520px) {
+  body.platform-android:not(.platform-tv) #playDetailInfo {
+    display: none;
+  }
+}

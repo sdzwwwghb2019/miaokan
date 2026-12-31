@@ -370,6 +370,12 @@ func (c *CMSClient) FetchSubscription(ctx context.Context, subURL, kind string) 
 	if err != nil {
 		return "", nil, err
 	}
+	// v1.1 官方订阅源地址加密（enc 字段）；明文订阅直通。解密失败
+	// 返回 error，刷新侧保留现有源不清空。
+	body, err = maybeDecryptSubscriptionBody(body)
+	if err != nil {
+		return "", nil, err
+	}
 	type rawSource struct {
 		Name string `json:"name"`
 		URL  string `json:"url"`

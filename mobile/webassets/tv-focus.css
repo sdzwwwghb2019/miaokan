@@ -1,0 +1,74 @@
+/* 喵看 TV 焦点引擎 + 扫码浮层样式（v1.1 队列第 9、10 项）。
+ * 协调者接线：index.html head 里 style.css 之后加
+ *   <link rel="stylesheet" href="tv-focus.css">
+ * 全部挂在 body.platform-tv 下，桌面/手机加载了也零影响。
+ * Chrome 83 兼容：不用 inset / :focus-visible / scroll-behavior。
+ * 焦点环主体在 style.css 的 platform-tv 段已有，这里只补
+ * [tabindex] 元素（Logo）、边缘反馈与扫码浮层。 */
+
+body.platform-tv [tabindex]:focus {
+  outline: clamp(2px, calc(var(--tv-u) * .28), 6px) solid var(--accent);
+  outline-offset: clamp(2px, calc(var(--tv-u) * .22), 5px);
+  border-radius: var(--r-s);
+}
+
+/* 焦点卡片压过相邻卡片，放大时不被裁 */
+body.platform-tv .card:focus {
+  position: relative;
+  z-index: 2;
+}
+
+/* 到边反馈：轻抖一下，告诉用户这边到头了（焦点不丢） */
+@keyframes tvEdgeShake {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+  100% { transform: translateX(0); }
+}
+body.platform-tv .tv-edge-shake {
+  animation: tvEdgeShake .18s ease-in-out;
+}
+body.platform-tv .card.tv-edge-shake {
+  animation: tvEdgeShake .18s ease-in-out;
+}
+
+/* 扫码输入入口（tv-focus.js 注入到搜索条） */
+body.platform-tv .qr-input-btn {
+  white-space: nowrap;
+}
+
+/* 扫码浮层 */
+body.platform-tv .qr-card {
+  text-align: center;
+  max-width: clamp(380px, calc(var(--tv-u) * 42), 900px);
+}
+body.platform-tv .qr-title {
+  margin-top: 0;
+}
+body.platform-tv .qr-code {
+  display: inline-block;
+  background: #fff;
+  padding: clamp(10px, calc(var(--tv-u) * 1.2), 28px);
+  border-radius: var(--r-m);
+  line-height: 0;
+}
+body.platform-tv .qr-code svg {
+  width: clamp(220px, calc(var(--tv-u) * 26), 560px);
+  height: clamp(220px, calc(var(--tv-u) * 26), 560px);
+}
+body.platform-tv .qr-url {
+  margin: var(--s2) 0 0;
+  font-size: .92em;
+  color: var(--muted);
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+body.platform-tv .qr-status {
+  margin: var(--s2) 0 0;
+  line-height: 1.6;
+}
+body.platform-tv .qr-actions {
+  justify-content: center;
+  margin-top: var(--s3);
+}
